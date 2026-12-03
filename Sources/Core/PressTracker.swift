@@ -94,6 +94,15 @@ final class PressTracker {
         }
     }
 
+    /// Höchstdauer einer Aufnahme (gehalten oder freihändig); danach beendet die App sie normal.
+    static let maxRecordingDuration: TimeInterval = 600
+
+    /// Die App meldet, dass `maxRecordingDuration` abgelaufen ist: laufende Aufnahme normal beenden.
+    func timeLimitReached() -> PressAction {
+        guard mode != .idle, !processing else { return .none }
+        return endRecording()
+    }
+
     func processingStarted() { processing = true }
     func processingEnded() { processing = false }
 

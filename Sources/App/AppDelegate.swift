@@ -17,11 +17,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastText: String?
     private var trustTimer: Timer?
     private var onboarding: OnboardingWindowController?
+    /// Beendet eine Aufnahme nach `PressTracker.maxRecordingDuration` automatisch.
+    private var maxDurationTimer: Timer?
+
+    /// Wohin das Diktat gehört: die App, die beim Beenden der Aufnahme vorne war.
+    private struct PasteTarget {
+        let pid: pid_t?
+        let bundleID: String?
+        let appName: String?
+    }
 
     // MARK: Start
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         L10n.lang = Lang.detect(Locale.preferredLanguages)
+        Recorder.removeLeftoverFiles()   // Aufnahmen, die ein Absturz o. Ä. liegen gelassen hat
         installEditMenu()
 
         overlay = Overlay()
@@ -49,6 +59,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !settings.onboardingDone || settings.apiKey == nil || !AXIsProcessTrusted() {
             DispatchQueue.main.async { [weak self] in self?.showSetup() }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        maxDurationTimer?.invalidate()
+        recorder.cancel()
+        Recorder.removeLeftoverFiles()
     }
 
     /// Ohne Bearbeiten-Menü funktioniert ⌘V in Textfeldern (Textfelder im Einrichtungs-Assistenten) nicht.
@@ -121,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         revealed = false
         revealWork?.cancel()
+        startMaxDurationTimer()
         if handsFree {
             reveal()
         } else {
@@ -133,8 +150,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Nach `PressTracker.maxRecordingDuration` die Aufnahme normal beenden (verarbeiten und einfügen).
+    private func startMaxDurationTimer() {
+        maxDurationTimer?.invalidate()
+        let t = Timer(timeInterval: PressTracker.maxRecordingDuration, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            self.maxDurationTimer = nil
+            self.handle(self.tracker.timeLimitReached())
+        }
+        RunLoop.main.add(t, forMode: .common)   // läuft auch, während ein Menü offen ist
+        maxDurationTimer = t
+    }
+
+    private func stopMaxDurationTimer() {
+        maxDurationTimer?.invalidate()
+        maxDurationTimer = nil
+    }
+
     private func cancelRecording(audible: Bool) {
         revealWork?.cancel()
+        stopMaxDurationTimer()
         let wasVisible = revealed
         recorder.cancel()
         revealed = false
@@ -143,7 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func finishRecording() {
+        // Ziel-App sofort merken – bevor irgendetwas (z. B. ein Schlüsselbund-Dialog) den Fokus ändern kann.
+        let front = NSWorkspace.shared.frontmostApplication
+        let target = PasteTarget(pid: front?.processIdentifier, bundleID: front?.bundleIdentifier,
+                                 appName: front?.localizedName)
         revealWork?.cancel()
+        stopMaxDurationTimer()
         revealed = false
         guard let rec = recorder.stop() else {
             overlay.set(.idle); return
@@ -164,7 +204,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tracker.processingStarted()
         overlay.set(.processing)
 
-        let appName = NSWorkspace.shared.frontmostApplication?.localizedName
         let vocab = settings.vocabulary
         let lang: String? = settings.language == "auto" ? nil : settings.language
         let prompt: String? = vocab.isEmpty ? nil : String(vocab.joined(separator: ", ").prefix(600))
@@ -186,8 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         self.overlay.showMessage(L10n.t(.msgNothingRecognized))
                         return
                     }
-                    guard cleanup else { self.deliver(text); return }
-                    self.cleanupText(text, appName: appName, vocab: vocab, apiKey: key,
+                    guard cleanup else { self.deliver(text, to: target); return }
+                    self.cleanupText(text, target: target, vocab: vocab, apiKey: key,
                                      model: llm, mayRetry: true)
                 }
             }
@@ -195,40 +234,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Aufräumen mit einmaligem Wechsel auf das Ausweichmodell bei 429; sonst Rohtext einfügen.
-    private func cleanupText(_ text: String, appName: String?, vocab: [String], apiKey: String,
+    private func cleanupText(_ text: String, target: PasteTarget, vocab: [String], apiKey: String,
                              model: CleanupModel, mayRetry: Bool) {
-        groq.cleanup(text: text, appName: appName, vocabulary: vocab,
+        groq.cleanup(text: text, appName: target.appName, vocabulary: vocab,
                      apiKey: apiKey, model: model.rawValue) { [weak self] r in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 switch r {
                 case .success(let c):
-                    self.deliver(TextFilter.plausible(cleaned: c, raw: text) ? c : text)
+                    self.deliver(TextFilter.plausible(cleaned: c, raw: text) ? c : text, to: target)
                 case .failure(let e):
                     if mayRetry, let g = e as? GroqError, case .http(429, _) = g,
                        let next = ModelPolicy.fallback(afterHTTPStatus: 429, from: model) {
-                        self.cleanupText(text, appName: appName, vocab: vocab, apiKey: apiKey,
+                        self.cleanupText(text, target: target, vocab: vocab, apiKey: apiKey,
                                          model: next, mayRetry: false)
                     } else {
-                        self.deliver(text)   // Aufräumen fehlgeschlagen → Rohtext
+                        self.deliver(text, to: target)   // Aufräumen fehlgeschlagen → Rohtext
                     }
                 }
             }
         }
     }
 
-    private func deliver(_ text: String) {
-        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let last = t.last, ".!?:".contains(last) { t += " " }
+    private func deliver(_ text: String, to target: PasteTarget) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        tracker.processingEnded()
+
+        // Inzwischen eine andere App vorne? Dann nicht einfügen; Text bleibt unter „Letzten Text kopieren“.
+        let nowPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let pid = target.pid, nowPID == pid else {
+            lastText = AppDelegate.withTrailingSpace(trimmed)
+            overlay.showMessage(L10n.t(.msgNotPastedAppChanged))
+            return
+        }
+
+        // In Terminals keine Zeilenumbrüche einfügen (sonst würde sofort ein Befehl ausgeführt).
+        let t = AppDelegate.withTrailingSpace(TerminalSafety.sanitize(trimmed, bundleID: target.bundleID))
         lastText = t
         Paster.paste(t)
-        tracker.processingEnded()
         overlay.set(.idle)
+    }
+
+    /// Nach einem Satzende ein Leerzeichen anhängen, damit das nächste Diktat sauber anschließt.
+    private static func withTrailingSpace(_ text: String) -> String {
+        if let last = text.last, ".!?:".contains(last) { return text + " " }
+        return text
+    }
+
+    /// Nur Statuscode bzw. Fehler-Domain/-Code protokollieren, nie Antworttexte (können Diktat enthalten).
+    private static func logDescription(_ e: Error) -> String {
+        if let g = e as? GroqError {
+            switch g {
+            case .http(let code, _): return "HTTP \(code)"
+            case .parse: return "parse"
+            }
+        }
+        let ns = e as NSError
+        return "\(ns.domain) \(ns.code)"
     }
 
     private func fail(_ e: Error) {
         tracker.processingEnded()
-        NSLog("Utter error: %@", String(describing: e))
+        NSLog("Utter error: %@", AppDelegate.logDescription(e))
         var msg = L10n.t(.errGeneric)
         if let g = e as? GroqError, case .http(let code, _) = g {
             switch code {
@@ -423,7 +490,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openDictionary() { NSWorkspace.shared.open(settings.dictionaryURL) }
     @objc private func copyLastText() {
         guard let t = lastText else { return }
-        NSPasteboard.general.clearContents()
+        // Nur auf diesem Mac (nicht über die universelle Zwischenablage teilen).
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
         NSPasteboard.general.setString(t, forType: .string)
     }
     @objc private func openAccessibility() {

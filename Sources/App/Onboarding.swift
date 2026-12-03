@@ -18,6 +18,8 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     // Zeile 1: Key
     private let keyIcon = NSImageView()
     private let keyField = NSSecureTextField()
+    private let keyError = NSTextField(wrappingLabelWithString: "")
+    private var rootStack: NSStackView?
     // Zeile 2: Mikrofon
     private let micIcon = NSImageView()
     private let micButton = NSButton()
@@ -98,7 +100,12 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         let keyButtons = NSStackView(views: [save, get])
         keyButtons.orientation = .horizontal
         keyButtons.spacing = 6
-        let keyControls = controlColumn([keyField, keyButtons])
+        keyError.stringValue = L10n.t(.obKeySaveFailed)
+        keyError.font = NSFont.systemFont(ofSize: 11)
+        keyError.textColor = .systemRed
+        keyError.preferredMaxLayoutWidth = 200
+        keyError.isHidden = true
+        let keyControls = controlColumn([keyField, keyButtons, keyError])
 
         setTitle(micButton, L10n.t(.obAllow), #selector(micAction))
         setTitle(accButton, L10n.t(.obOpenSettings), #selector(accAction))
@@ -148,6 +155,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
             v.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -40).isActive = true
         }
 
+        rootStack = root
         let content = NSView()
         content.addSubview(root)
         NSLayoutConstraint.activate([
@@ -156,6 +164,13 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         ])
         window.contentView = content
         content.layoutSubtreeIfNeeded()
+        window.setContentSize(root.fittingSize)
+    }
+
+    /// Fenstergröße an den Inhalt anpassen (z. B. wenn die Fehlerzeile erscheint).
+    private func fitWindow() {
+        guard let window = window, let root = rootStack else { return }
+        window.contentView?.layoutSubtreeIfNeeded()
         window.setContentSize(root.fittingSize)
     }
 
@@ -254,9 +269,14 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     @objc private func saveKey() {
         let v = keyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !v.isEmpty else { return }
-        settings.apiKey = v
+        let saved = settings.saveAPIKey(v)
         keyPresent = settings.apiKey != nil
-        keyField.stringValue = ""
+        if saved {
+            keyField.stringValue = ""
+        }
+        // Bei Fehler: Hinweis zeigen; der eingegebene Key bleibt für einen neuen Versuch stehen.
+        keyError.isHidden = saved
+        fitWindow()
         refresh()
     }
 

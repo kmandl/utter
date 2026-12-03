@@ -4,3 +4,20 @@ build/
 .DS_Store
 dist/
 docs/superpowers/
+
+# Signing material, secrets and release artifacts – never commit
+*.p8
+AuthKey_*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+.env*
+*.dmg
+*.zip

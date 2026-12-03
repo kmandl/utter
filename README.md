@@ -18,6 +18,11 @@ Utter lives in your menu bar. It records while you hold a key, turns your speech
 
 "The bar" is the small bar at the bottom center of the screen: it shows a waveform while you speak and three dots while Utter is processing.
 
+A recording can be up to **10 minutes** long; after that Utter stops it automatically and inserts the text as usual.
+
+- **Terminals** (Terminal, iTerm2, Warp, kitty, Ghostty, Alacritty, WezTerm, Hyper): line breaks are turned into spaces, so nothing runs by accident.
+- **Switched apps?** If another app is in front by the time the text is ready, Utter does not paste it. Use **Copy Last Text** in the menu bar instead.
+
 The default key is **fn / 🌐**. You can switch it in the menu bar under **Key**: fn / 🌐, Right ⌥ Option, Right ⌘ Command, or Control + ⌥.
 
 ## What you need
@@ -34,7 +39,7 @@ The default key is **fn / 🌐**. You can switch it in the menu bar under **Key*
 2. Open it and drag **Utter** into **Applications**.
 3. Start Utter. The setup window guides you through the rest.
 
-The app is signed with a Developer ID and notarized by Apple, so macOS opens it without warnings.
+The app is signed with a Developer ID and notarized by Apple, so macOS opens it without security warnings (macOS only asks once to confirm opening an app downloaded from the internet).
 
 ### Option B: with Claude Code (builds from source)
 
@@ -58,7 +63,7 @@ git clone https://github.com/kmandl/utter.git ~/utter && cd ~/utter && ./build.s
 
 The script builds Utter, installs it to `~/Applications/Utter.app` and starts it.
 
-**First build only:** the script creates a local signing certificate called "Utter Local Signing". macOS asks for your Mac login password once to trust it, and may ask "codesign wants to use key" – click **Always Allow**. The certificate keeps the permissions you grant Utter in place when you update later.
+**First build only:** the script creates a code-signing key and certificate called "Utter Local Signing" in your login keychain. It keeps the permissions you grant Utter in place when you rebuild or update later. macOS asks for your Mac login password once to trust the certificate, and may ask "codesign wants to use key": **Always Allow** lets future builds use the key without asking; **Allow** is the stricter choice and asks again on every build. If you don't need to build Utter yourself, prefer the download (Option A), which needs none of this.
 
 ## First-time setup
 
@@ -101,26 +106,32 @@ Pick the cleanup level under **Clean up text** in the menu bar (Off, Quality, Vo
 
 ## Privacy
 
-- Utter sends the following to Groq (`api.groq.com`) for processing: your **audio**, the **recognized text**, the **name of the frontmost app** (so the cleanup can match the context), and the **terms from your dictionary** (as hints for recognition and cleanup). See Groq's privacy policy at [groq.com](https://groq.com).
-- Recordings are **deleted from your Mac right after** they are processed.
+- Utter sends the following to Groq (`api.groq.com`) for processing: your **audio**, the **recognized text**, the **name of the frontmost app** (so the cleanup can match the context), your **language setting** (if not set to automatic) and the **terms from your dictionary** (as hints for recognition and cleanup). See Groq's privacy policy at [groq.com](https://groq.com).
+- Recordings are **deleted from your Mac right after** they are processed. Leftover temporary recordings (for example after a crash) are cleaned up at the next launch.
+- To insert the text, Utter briefly puts it on the clipboard, marked as private to this Mac and transient (so well-behaved clipboard managers and Universal Clipboard skip it), and then restores your previous clipboard.
 - Your API key is stored in the **macOS Keychain** (service `com.kmandl.utter`), never in a file.
-- No analytics, no tracking. Apart from the items listed above, nothing is sent anywhere.
+- No analytics, no tracking; no server other than Groq's API is contacted.
 - Utter is a tool you run yourself with your own Groq account; the author does not receive or process any of your data. **Using it at work?** Before dictating confidential information or personal data about other people, check that you are allowed to send it to Groq.
+
+## Disclaimer
+
+**Disclaimer:** Utter is provided as is, without warranty of any kind, and you use it at your own risk. You are responsible for what you dictate and send to third-party services (Groq) and for complying with applicable laws and your employer's rules. See [LICENSE](LICENSE).
 
 ## Troubleshooting
 
 - **Pressing the key does nothing.** Check that Utter is switched on in System Settings › Privacy & Security › Accessibility. The menu bar shows "Accessibility access missing" when it isn't. **Open Accessibility Settings …** takes you there.
 - **The emoji picker pops up.** Set "Press 🌐 key to" to "Do Nothing" in System Settings › Keyboard.
 - **"Invalid API key".** Re-enter the key via **Setup …** in the menu bar.
-- **macOS asks for Accessibility again after every rebuild.** The signing certificate could not be set up and the build fell back to an ad-hoc signature. Run `./build.sh` again and approve the password and "Always Allow" prompts.
+- **macOS asks for Accessibility again after every rebuild.** The signing certificate could not be set up and the build fell back to an ad-hoc signature. Run `./build.sh` again and approve the password and keychain prompts. If the build says the certificate is not usable, delete it as shown under Uninstall and build again.
 
 ## Uninstall
 
 1. Quit Utter from the menu bar (**Quit Utter**).
-2. Delete Utter from **Applications** (downloaded version) or `~/Applications/Utter.app` (built from source).
+2. Delete the app: `/Applications/Utter.app` (downloaded version) and/or `~/Applications/Utter.app` (built from source). Check both places.
 3. Optional clean-up:
    - Delete `~/Library/Application Support/Utter` (your dictionary).
-   - In Keychain Access, delete the item `com.kmandl.utter` (your API key) and the certificate "Utter Local Signing".
+   - In Keychain Access, delete the item `com.kmandl.utter` (your API key).
+   - Built from source only: delete the local signing key and certificate in Terminal with `security delete-identity -c "Utter Local Signing" ~/Library/Keychains/login.keychain-db`.
    - Remove Utter from System Settings › Privacy & Security › Accessibility and from the Microphone list (same place, "Microphone").
    - If you enabled it, remove Utter from System Settings › General › Login Items.
 

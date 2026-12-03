@@ -11,7 +11,7 @@ final class Recorder: NSObject {
     func start() throws {
         cancel()
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("utter-\(UUID().uuidString).wav")
+            .appendingPathComponent(RecordingFiles.fileName())
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: 16000,
@@ -20,9 +20,17 @@ final class Recorder: NSObject {
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
         ]
-        let r = try AVAudioRecorder(url: url, settings: settings)
+        let r: AVAudioRecorder
+        do {
+            r = try AVAudioRecorder(url: url, settings: settings)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
         r.isMeteringEnabled = true
         guard r.record() else {
+            r.stop()
+            try? FileManager.default.removeItem(at: url)
             throw NSError(domain: "Utter", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: L10n.t(.errRecordStart)])
         }
@@ -48,6 +56,16 @@ final class Recorder: NSObject {
         recorder = nil
         fileURL = nil
         return (url, duration, peak)
+    }
+
+    /// Löscht übrig gebliebene Aufnahmen (`utter-*.wav`) im temporären Ordner, z. B. nach einem Absturz.
+    static func removeLeftoverFiles() {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+        for name in names where RecordingFiles.isRecording(name) {
+            try? fm.removeItem(at: dir.appendingPathComponent(name))
+        }
     }
 
     func cancel() {

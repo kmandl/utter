@@ -3,9 +3,23 @@ import Foundation
 enum CleanupPrompt {
     static func system(appName: String?, vocabulary: [String], lang: Lang = L10n.lang) -> String {
         switch lang {
-        case .de: return german(appName: appName, vocabulary: vocabulary)
-        case .en: return english(appName: appName, vocabulary: vocabulary)
+        case .de: return german(appName: sanitizeAppName(appName), vocabulary: vocabulary)
+        case .en: return english(appName: sanitizeAppName(appName), vocabulary: vocabulary)
         }
+    }
+
+    /// Maximale Länge des App-Namens im Prompt.
+    static let maxAppNameLength = 40
+
+    /// App-Namen vor dem Einbetten in den Prompt entschärfen: nur Buchstaben, Ziffern, Leerzeichen,
+    /// „.“ und „-“ behalten, höchstens 40 Zeichen. Leeres Ergebnis → nil (dann keine App-Zeile).
+    static func sanitizeAppName(_ name: String?) -> String? {
+        guard let name = name else { return nil }
+        let kept = name.filter { c in
+            c.isLetter || c.isNumber || c == " " || c == "." || c == "-"
+        }
+        let t = String(kept.prefix(maxAppNameLength)).trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
     }
 
     private static func german(appName: String?, vocabulary: [String]) -> String {

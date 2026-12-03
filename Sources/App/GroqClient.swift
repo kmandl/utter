@@ -17,8 +17,8 @@ final class GroqClient {
     private let base = URL(string: "https://api.groq.com/openai/v1")!
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 30
-        c.timeoutIntervalForResource = 60
+        c.timeoutIntervalForRequest = 120   // Uploads bis 10 Minuten Audio (~19 MB)
+        c.timeoutIntervalForResource = 300
         return URLSession(configuration: c)
     }()
 
@@ -85,7 +85,9 @@ final class GroqClient {
             case .failure(let e): completion(.failure(e))
             case .success(let json):
                 if let choices = json["choices"] as? [[String: Any]],
-                   let msg = choices.first?["message"] as? [String: Any],
+                   let first = choices.first,
+                   (first["finish_reason"] as? String) != "length",   // abgeschnitten → lieber Rohtext
+                   let msg = first["message"] as? [String: Any],
                    let content = msg["content"] as? String {
                     completion(.success(TextFilter.stripWrapper(content)))
                 } else {

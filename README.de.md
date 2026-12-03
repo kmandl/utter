@@ -18,6 +18,11 @@ Utter läuft in der Menüleiste. Es nimmt auf, solange du eine Taste hältst, wa
 
 „Die Leiste“ ist die kleine Leiste unten in der Mitte des Bildschirms: Sie zeigt beim Sprechen eine Wellenform und beim Verarbeiten drei Punkte.
 
+Eine Aufnahme darf bis zu **10 Minuten** lang sein; danach beendet Utter sie automatisch und fügt den Text wie gewohnt ein.
+
+- **Terminals** (Terminal, iTerm2, Warp, kitty, Ghostty, Alacritty, WezTerm, Hyper): Zeilenumbrüche werden zu Leerzeichen, damit nichts versehentlich ausgeführt wird.
+- **App gewechselt?** Ist eine andere App vorne, wenn der Text fertig ist, fügt Utter ihn nicht ein. Nutze dann **Letzten Text kopieren** in der Menüleiste.
+
 Standardmäßig ist es die Taste **fn / 🌐**. In der Menüleiste kannst du unter **Taste** wechseln: fn / 🌐, Rechte ⌥ Wahltaste, Rechte ⌘ Befehlstaste oder Control + ⌥.
 
 ## Voraussetzungen
@@ -34,7 +39,7 @@ Standardmäßig ist es die Taste **fn / 🌐**. In der Menüleiste kannst du unt
 2. Öffne die Datei und zieh **Utter** in **Programme**.
 3. Starte Utter. Das Einrichtungsfenster führt dich durch den Rest.
 
-Die App ist mit einer Developer ID signiert und von Apple notarisiert, macOS öffnet sie also ohne Warnung.
+Die App ist mit einer Developer ID signiert und von Apple notarisiert, macOS öffnet sie also ohne Sicherheitswarnung (macOS fragt nur einmal nach, ob du eine aus dem Internet geladene App öffnen willst).
 
 ### Variante B: mit Claude Code (baut aus dem Quelltext)
 
@@ -58,7 +63,7 @@ git clone https://github.com/kmandl/utter.git ~/utter && cd ~/utter && ./build.s
 
 Das Skript baut Utter, installiert es nach `~/Applications/Utter.app` und startet es.
 
-**Nur beim ersten Bauen:** Das Skript legt ein lokales Signatur-Zertifikat namens „Utter Local Signing“ an. macOS fragt einmal nach deinem Mac-Anmeldepasswort, um ihm zu vertrauen, und fragt eventuell „codesign möchte den Schlüssel verwenden“ – klick auf **Immer erlauben**. Das Zertifikat sorgt dafür, dass deine Berechtigungen bei späteren Updates erhalten bleiben.
+**Nur beim ersten Bauen:** Das Skript legt in deinem Anmelde-Schlüsselbund einen Signaturschlüssel samt Zertifikat namens „Utter Local Signing“ an. Damit bleiben die Berechtigungen, die du Utter gibst, bei späteren Neubauten und Updates erhalten. macOS fragt einmal nach deinem Mac-Anmeldepasswort, um dem Zertifikat zu vertrauen, und fragt eventuell „codesign möchte den Schlüssel verwenden“: Mit **Immer erlauben** nutzen spätere Builds den Schlüssel ohne Nachfrage; **Erlauben** ist die strengere Wahl und fragt bei jedem Build erneut. Wenn du Utter nicht selbst bauen musst, nimm lieber den Download (Variante A), der all das nicht braucht.
 
 ## Erste Einrichtung
 
@@ -101,26 +106,32 @@ Die Stufe wählst du in der Menüleiste unter **Text aufräumen** (Aus, Qualitä
 
 ## Datenschutz
 
-- Utter sendet Folgendes zur Verarbeitung an Groq (`api.groq.com`): dein **Audio**, den **erkannten Text**, den **Namen der vordersten App** (damit das Aufräumen zum Kontext passt) und die **Begriffe aus deinem Wörterbuch** (als Hinweise für Erkennung und Aufräumen). Siehe die Datenschutzerklärung von Groq auf [groq.com](https://groq.com).
-- Aufnahmen werden **direkt nach der Verarbeitung von deinem Mac gelöscht**.
+- Utter sendet Folgendes zur Verarbeitung an Groq (`api.groq.com`): dein **Audio**, den **erkannten Text**, den **Namen der vordersten App** (damit das Aufräumen zum Kontext passt), deine **Spracheinstellung** (falls nicht auf automatisch) und die **Begriffe aus deinem Wörterbuch** (als Hinweise für Erkennung und Aufräumen). Siehe die Datenschutzerklärung von Groq auf [groq.com](https://groq.com).
+- Aufnahmen werden **direkt nach der Verarbeitung von deinem Mac gelöscht**. Übrig gebliebene temporäre Aufnahmen (z. B. nach einem Absturz) werden beim nächsten Start entfernt.
+- Zum Einfügen legt Utter den Text kurz in die Zwischenablage, markiert als privat für diesen Mac und vorübergehend (so übergehen ihn sauber programmierte Zwischenablage-Manager und die universelle Zwischenablage), und stellt danach deine vorherige Zwischenablage wieder her.
 - Dein API-Key liegt im **macOS-Schlüsselbund** (Dienst `com.kmandl.utter`), nie in einer Datei.
-- Keine Nutzungsstatistik, kein Tracking. Außer dem oben Genannten wird nichts versendet.
+- Keine Nutzungsstatistik, kein Tracking; außer der Groq-API wird kein Server kontaktiert.
 - Utter ist ein Werkzeug, das du selbst mit deinem eigenen Groq-Konto betreibst; der Autor erhält und verarbeitet keine deiner Daten. **Beruflich im Einsatz?** Prüfe vor dem Diktieren vertraulicher Informationen oder personenbezogener Daten Dritter, ob du diese an Groq übermitteln darfst.
+
+## Haftungsausschluss
+
+**Haftungsausschluss:** Utter wird ohne jegliche Gewährleistung bereitgestellt; die Nutzung erfolgt auf eigene Gefahr. Du bist selbst dafür verantwortlich, was du diktierst und an Drittdienste (Groq) sendest, und für die Einhaltung geltender Gesetze und Vorgaben deines Arbeitgebers. Siehe [LICENSE](LICENSE).
 
 ## Probleme lösen
 
 - **Die Taste tut nichts.** Prüfe, ob Utter in den Systemeinstellungen unter Datenschutz & Sicherheit › Bedienungshilfen eingeschaltet ist. Die Menüleiste zeigt „Bedienungshilfen-Zugriff fehlt“, wenn nicht. Mit **Bedienungshilfen-Einstellungen öffnen …** kommst du direkt dorthin.
 - **Die Emoji-Auswahl erscheint.** Stell „🌐-Taste drücken für“ in den Systemeinstellungen › Tastatur auf „Keine Aktion“.
 - **„API-Key ungültig“.** Gib den Key über **Einrichtung …** in der Menüleiste neu ein.
-- **macOS fragt nach jedem Neubau erneut nach den Bedienungshilfen.** Das Signatur-Zertifikat konnte nicht eingerichtet werden und der Build ist auf eine Ad-hoc-Signatur ausgewichen. Starte `./build.sh` erneut und bestätige die Passwortabfrage und „Immer erlauben“.
+- **macOS fragt nach jedem Neubau erneut nach den Bedienungshilfen.** Das Signatur-Zertifikat konnte nicht eingerichtet werden und der Build ist auf eine Ad-hoc-Signatur ausgewichen. Starte `./build.sh` erneut und bestätige die Passwort- und Schlüsselbund-Abfragen. Meldet der Build, dass das Zertifikat nicht nutzbar ist, lösch es wie unter Deinstallieren beschrieben und baue erneut.
 
 ## Deinstallieren
 
 1. Utter in der Menüleiste beenden (**Utter beenden**).
-2. Utter aus **Programme** löschen (heruntergeladene Version) bzw. `~/Applications/Utter.app` (selbst gebaut).
+2. Die App löschen: `/Applications/Utter.app` (heruntergeladene Version) und/oder `~/Applications/Utter.app` (selbst gebaut). Prüfe beide Orte.
 3. Optional aufräumen:
    - `~/Library/Application Support/Utter` löschen (dein Wörterbuch).
-   - In der Schlüsselbundverwaltung den Eintrag `com.kmandl.utter` (dein API-Key) und das Zertifikat „Utter Local Signing“ löschen.
+   - In der Schlüsselbundverwaltung den Eintrag `com.kmandl.utter` (dein API-Key) löschen.
+   - Nur wenn selbst gebaut: den lokalen Signaturschlüssel samt Zertifikat im Terminal löschen mit `security delete-identity -c "Utter Local Signing" ~/Library/Keychains/login.keychain-db`.
    - Utter in den Systemeinstellungen unter Datenschutz & Sicherheit › Bedienungshilfen und in der Mikrofon-Liste (dort unter „Mikrofon“) entfernen.
    - Falls aktiviert: Utter in den Systemeinstellungen › Allgemein › Anmeldeobjekte entfernen.
 

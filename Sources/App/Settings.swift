@@ -51,7 +51,7 @@ final class Settings {
     var dictionaryURL: URL {
         let u = supportDir.appendingPathComponent("vocabulary.txt")
         if !FileManager.default.fileExists(atPath: u.path) {
-            let t = L10n.t(.dictionaryHeader) + "\nClaude\nClaude Code\nSupabase\n"
+            let t = L10n.t(.dictionaryHeader) + "\n"   // keine vorbelegten Begriffe
             try? t.write(to: u, atomically: true, encoding: .utf8)
         }
         return u
@@ -84,17 +84,32 @@ final class Settings {
                   let s = String(data: data, encoding: .utf8), !s.isEmpty else { return nil }
             return s
         }
-        set {
-            let base: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: service,
-                kSecAttrAccount as String: account,
-            ]
-            SecItemDelete(base as CFDictionary)
-            guard let v = newValue, !v.isEmpty, let data = v.data(using: .utf8) else { return }
+        set { saveAPIKey(newValue) }
+    }
+
+    /// Speichert den Key (nil oder leer = löschen). Erst aktualisieren, nur falls noch keiner da ist anlegen.
+    /// - Returns: true, wenn der Schlüsselbund den Vorgang bestätigt hat.
+    @discardableResult
+    func saveAPIKey(_ value: String?) -> Bool {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        guard let v = value, !v.isEmpty, let data = v.data(using: .utf8) else {
+            let status = SecItemDelete(base as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let update: [String: Any] = [kSecValueData as String: data]
+        var status = SecItemUpdate(base as CFDictionary, update as CFDictionary)
+        if status != errSecSuccess {
+            // Nicht vorhanden oder nicht aktualisierbar (z. B. alter Eintrag einer anders signierten Version):
+            // löschen und neu anlegen, damit der Eintrag zur aktuellen App gehört.
+            if status != errSecItemNotFound { SecItemDelete(base as CFDictionary) }
             var add = base
             add[kSecValueData as String] = data
-            SecItemAdd(add as CFDictionary, nil)
+            status = SecItemAdd(add as CFDictionary, nil)
         }
+        return status == errSecSuccess
     }
 }

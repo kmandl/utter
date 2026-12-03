@@ -5,6 +5,9 @@ pressTrackerTests()
 hotkeyTests()
 l10nTests()
 modelPolicyTests()
+terminalSafetyTests()
+cleanupPromptTests()
+hardeningMiscTests()
 
 if testFailures.isEmpty {
     print("All tests passed")

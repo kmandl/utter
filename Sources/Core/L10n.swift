@@ -22,7 +22,7 @@ enum L10nKey: CaseIterable {
     case editMenu, cut, copy, paste, selectAll
     // Overlay-Meldungen und Fehler
     case msgMicDenied, msgMicUnavailable, msgNothingHeard, msgNoAPIKey, msgNothingRecognized
-    case msgSavedHint, msgLoginFailed
+    case msgSavedHint, msgLoginFailed, msgNotPastedAppChanged
     case errParse, errRecordStart
     case errGeneric, errInvalidKey, errTooLong, errRateLimit, errHTTP, errOffline
     // Menü-Infozeilen
@@ -38,7 +38,7 @@ enum L10nKey: CaseIterable {
     // Einrichtungs-Assistent
     case menuSetup, obWindowTitle, obKeyTitle, obKeyDesc, obKeySave, obKeyGet
     case obMicTitle, obMicDesc, obAllow, obOpenSettings, obAccTitle, obAccDesc
-    case obKeyChoiceTitle, obKeyChoiceDesc, obOpenKeyboard, obDone
+    case obKeyChoiceTitle, obKeyChoiceDesc, obOpenKeyboard, obDone, obKeySaveFailed
     // Wörterbuch-Datei (Kopfzeilen)
     case dictionaryHeader
 }
@@ -84,6 +84,10 @@ enum L10n {
             return ("Saved – hold %@ to start", "Gespeichert – %@ halten und loslegen")
         case .msgLoginFailed:
             return ("Could not set launch at login", "Autostart konnte nicht gesetzt werden")
+        case .msgNotPastedAppChanged:
+            // Kurz halten: die Leiste ist max. 370 pt breit. Text bleibt über „Letzten Text kopieren“ erreichbar.
+            return ("App changed – not pasted (see menu)",
+                    "App gewechselt – nicht eingefügt (Menü)")
 
         case .errParse: return ("Could not read Groq response", "Antwort von Groq nicht lesbar")
         case .errRecordStart: return ("Recording could not start", "Aufnahme konnte nicht starten")
@@ -155,16 +159,21 @@ enum L10n {
         case .obKeyChoiceDesc: return ("Hold it to speak, release to insert.", "Halten zum Sprechen, loslassen zum Einfügen.")
         case .obOpenKeyboard: return ("Open Keyboard Settings", "Tastatur-Einstellungen öffnen")
         case .obDone: return ("Done", "Fertig")
+        case .obKeySaveFailed:
+            return ("Could not save the key to the Keychain.",
+                    "Key konnte nicht im Schlüsselbund gespeichert werden.")
 
         case .dictionaryHeader:
             return ("""
                 # Utter dictionary
                 # One term per line. Add names, technical terms and product names here
                 # so Utter spells them correctly. Lines starting with # are ignored.
+                # Example: Kubernetes
                 """, """
                 # Utter-Wörterbuch
                 # Ein Begriff pro Zeile. Namen, Fachbegriffe und Produktnamen hier eintragen,
                 # damit Utter sie richtig schreibt. Zeilen mit # werden ignoriert.
+                # Beispiel: Kubernetes
                 """)
         }
     }

@@ -17,6 +17,18 @@ trap cleanup_tmp EXIT
 trap 'cleanup_tmp; exit 130' INT
 trap 'cleanup_tmp; exit 143' TERM
 
+# Hinweis: unbrauchbares Zertifikat löschen und neu bauen (zweisprachig).
+delete_hint() {
+  echo "⚠️  The certificate \"$IDENTITY\" exists but is not usable (no private key, not trusted or not a code-signing certificate)."
+  echo "   Delete it, then run ./build.sh again:"
+  echo "     security delete-identity -c \"$IDENTITY\" ~/Library/Keychains/login.keychain-db"
+  echo "   (or delete the certificate \"$IDENTITY\" in Keychain Access)"
+  echo "⚠️  Das Zertifikat \"$IDENTITY\" ist vorhanden, aber nicht nutzbar (kein privater Schlüssel, nicht vertraut oder kein Signatur-Zertifikat)."
+  echo "   Lösche es und starte ./build.sh erneut:"
+  echo "     security delete-identity -c \"$IDENTITY\" ~/Library/Keychains/login.keychain-db"
+  echo "   (oder lösche das Zertifikat \"$IDENTITY\" in der Schlüsselbundverwaltung)"
+}
+
 # Stellt sicher, dass ein lokales Code-Signing-Zertifikat existiert (einmalig).
 # Gibt 0 zurück, wenn die Identität nutzbar ist, sonst 1 (dann Ad-hoc-Signatur).
 ensure_signing_identity() {
@@ -62,13 +74,24 @@ CNF
     fi
     "$OPENSSL" pkcs12 -export ${exportflags[@]+"${exportflags[@]}"} -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
       -name "$IDENTITY" -out "$tmp/id.p12" -passout "pass:$pass" >"$log" 2>&1 || { fail "openssl pkcs12"; return 1; }
-    security import "$tmp/id.p12" -k "$KEYCHAIN" -P "$pass" -T /usr/bin/codesign >"$log" 2>&1 || { fail "security import"; return 1; }
+    # -x: privater Schlüssel nicht exportierbar.
+    security import "$tmp/id.p12" -k "$KEYCHAIN" -P "$pass" -x -T /usr/bin/codesign >"$log" 2>&1 || { fail "security import"; return 1; }
     # Unverschlüsselten privaten Schlüssel sofort löschen, bevor es interaktiv wird.
     rm -f "$tmp/key.pem" "$tmp/id.p12"
     cp "$tmp/cert.pem" "$tmp/trust.pem"
   else
-    # Zertifikat ist schon importiert, aber noch nicht vertraut: Vertrauen erneut versuchen.
+    # Zertifikat ist schon importiert, aber die Identität ist (noch) nicht gültig, meist: nicht vertraut.
+    # Vertrauen nur erneut setzen, wenn der private Schlüssel dazu da ist (Identität ohne -v gelistet)
+    # und es ein reines Signatur-Zertifikat ist (CA:FALSE), nie für ein fremdes oder CA-Zertifikat.
+    if ! security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -F "$IDENTITY" >/dev/null; then
+      delete_hint
+      return 1
+    fi
     security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" > "$tmp/trust.pem" 2>"$log" || { fail "security find-certificate"; return 1; }
+    if ! "$OPENSSL" x509 -in "$tmp/trust.pem" -noout -text 2>/dev/null | grep -A1 "Basic Constraints" | grep -q "CA:FALSE"; then
+      delete_hint
+      return 1
+    fi
   fi
 
   echo "🔑 Your Mac password is requested once to trust the signing certificate."
@@ -78,10 +101,7 @@ CNF
   if security find-identity -v -p codesigning 2>/dev/null | grep -F "$IDENTITY" >/dev/null; then
     return 0
   fi
-  echo "⚠️  The certificate \"$IDENTITY\" exists but is not usable (no private key or not trusted)."
-  echo "   Delete the certificate \"$IDENTITY\" in Keychain Access, then run ./build.sh again."
-  echo "⚠️  Das Zertifikat \"$IDENTITY\" ist vorhanden, aber nicht nutzbar (kein privater Schlüssel oder nicht vertraut)."
-  echo "   Lösche das Zertifikat \"$IDENTITY\" in der Schlüsselbundverwaltung und starte ./build.sh erneut."
+  delete_hint
   return 1
 }
 
@@ -118,10 +138,11 @@ else
   echo "   macOS fragt nach jedem Neubau erneut nach der Bedienungshilfen-Berechtigung."
   SIGN_ID="-"
 fi
-if ! codesign --force --sign "$SIGN_ID" --timestamp=none "$BUNDLE"; then
+# Hardened Runtime + Entitlements (Mikrofon), wie beim offiziellen Release.
+if ! codesign --force --options runtime --entitlements Utter.entitlements --sign "$SIGN_ID" --timestamp=none "$BUNDLE"; then
   if [ "$SIGN_ID" != "-" ]; then
     echo "⚠️  Signing with \"$IDENTITY\" failed; falling back to ad-hoc / Signieren fehlgeschlagen, Ad-hoc-Signatur."
-    codesign --force --sign - --timestamp=none "$BUNDLE"
+    codesign --force --options runtime --entitlements Utter.entitlements --sign - --timestamp=none "$BUNDLE"
   else
     exit 1
   fi
