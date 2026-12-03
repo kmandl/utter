@@ -26,8 +26,11 @@ final class GroqClient {
 
     func transcribe(fileURL: URL, apiKey: String, model: String, language: String?, prompt: String?,
                     completion: @escaping (Result<String, Error>) -> Void) {
-        guard let audio = try? Data(contentsOf: fileURL) else {
-            completion(.failure(GroqError.parse)); return
+        // Datei nicht lesbar: eigener (Cocoa-)Fehler, kein `.parse` – `.parse` heißt „2xx, aber
+        // unerwartete Antwort“ und gilt als vorübergehend; eine unlesbare Datei wird nie lesbar.
+        let audio: Data
+        do { audio = try Data(contentsOf: fileURL) } catch {
+            completion(.failure(error)); return
         }
         var req = URLRequest(url: base.appendingPathComponent("audio/transcriptions"))
         req.httpMethod = "POST"
@@ -41,7 +44,8 @@ final class GroqClient {
                 .data(using: .utf8)!)
         }
         field("model", model)
-        field("response_format", "json")
+        // verbose_json liefert je Abschnitt `no_speech_prob` – damit fliegen fast stille Abschnitte raus.
+        field("response_format", "verbose_json")
         field("temperature", "0")
         if let l = language { field("language", l) }
         if let p = prompt, !p.isEmpty { field("prompt", p) }
@@ -55,15 +59,40 @@ final class GroqClient {
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success(let json):
-                if let text = json["text"] as? String { completion(.success(text)) }
+                if let text = GroqClient.speechText(from: json) { completion(.success(text)) }
                 else { completion(.failure(GroqError.parse)) }
             }
         }
     }
 
+    /// Höchste `no_speech_prob`, bei der ein Abschnitt noch als Sprache gilt.
+    static let maxNoSpeechProb = 0.6
+    static let minAvgLogProb = -1.0
+
+    /// Text aus einer verbose_json-Antwort: nur Abschnitte mit `no_speech_prob <= 0.6`
+    /// (Abschnitte ohne diesen Wert bleiben). Ohne `segments` gilt `text`. nil = unerwartete Antwort.
+    private static func speechText(from json: [String: Any]) -> String? {
+        guard let segments = json["segments"] as? [[String: Any]], !segments.isEmpty else {
+            return json["text"] as? String
+        }
+        var parts: [String] = []
+        for seg in segments {
+            guard let t = seg["text"] as? String else { continue }
+            // Whispers eigene Regel: nur verwerfen, wenn „wahrscheinlich keine Sprache“ UND unsicher erkannt.
+            // So verschwindet echte (leise/undeutliche) Sprache nicht still aus dem Text.
+            if let p = (seg["no_speech_prob"] as? NSNumber)?.doubleValue, p > maxNoSpeechProb,
+               let lp = (seg["avg_logprob"] as? NSNumber)?.doubleValue, lp < minAvgLogProb { continue }
+            let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { parts.append(trimmed) }
+        }
+        return parts.joined(separator: " ")
+    }
+
     // MARK: Text aufräumen
 
-    func cleanup(text: String, appName: String?, vocabulary: [String], apiKey: String, model: String,
+    /// Aufräumen (`.normal`) bzw. Prompt/Übersetzen – nur die System-Anweisung unterscheidet sich.
+    func cleanup(text: String, appName: String?, vocabulary: [String], mode: DictationMode,
+                 target: TranslateTarget, apiKey: String, model: String,
                  completion: @escaping (Result<String, Error>) -> Void) {
         var req = URLRequest(url: base.appendingPathComponent("chat/completions"))
         req.httpMethod = "POST"
@@ -74,7 +103,8 @@ final class GroqClient {
             "temperature": 0,
             "max_tokens": 2048,
             "messages": [
-                ["role": "system", "content": CleanupPrompt.system(appName: appName, vocabulary: vocabulary)],
+                ["role": "system", "content": ModePrompt.system(mode: mode, target: target, appName: appName,
+                                                               vocabulary: vocabulary)],
                 ["role": "user", "content": "<transkript>\n\(text)\n</transkript>"],
             ],
         ]
@@ -107,12 +137,14 @@ final class GroqClient {
             if let data = data {
                 json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             }
-            guard (200..<300).contains(code), let j = json else {
+            guard (200..<300).contains(code) else {
                 let apiMsg = (json?["error"] as? [String: Any])?["message"] as? String
                 let raw = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 completion(.failure(GroqError.http(code, apiMsg ?? raw)))
                 return
             }
+            // 2xx, aber kein JSON-Objekt (z. B. WLAN-Anmeldeseite statt Groq) → `.parse`.
+            guard let j = json else { completion(.failure(GroqError.parse)); return }
             completion(.success(j))
         }.resume()
     }

@@ -7,16 +7,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = Settings.shared
     private let recorder = Recorder()
     private let groq = GroqClient()
+    private let pending = PendingStore()
+    private let network = NetworkWatcher()
     private lazy var keys = HotkeyMonitor(hotkey: settings.hotkey)
     private var overlay: Overlay!
     private var statusItem: NSStatusItem!
 
     private let tracker = PressTracker()
+    /// Ausgabe-Modus (Normal / Prompt / Übersetzen) der laufenden Aufnahme; bei Tastenwechsel neu angelegt.
+    private var modes = ModeTracker(hotkey: Settings.shared.hotkey)
     private var revealed = false
     private var revealWork: DispatchWorkItem?
     private var lastText: String?
     private var trustTimer: Timer?
     private var onboarding: OnboardingWindowController?
+    /// UserDefaults-Schlüssel: Der System-Dialog für Bedienungshilfen wurde schon einmal angefordert.
+    private static let axPromptedKey = "axPrompted"
     /// Beendet eine Aufnahme nach `PressTracker.maxRecordingDuration` automatisch.
     private var maxDurationTimer: Timer?
 
@@ -27,11 +33,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appName: String?
     }
 
+    /// Zwischenstand beim Senden gespeicherter Aufnahmen.
+    private struct PendingBatch {
+        /// Erkannte Texte, in Reihenfolge.
+        var texts: [String] = []
+        /// Erfolgreich verarbeitete Dateien – erst nach `deliver()` löschen (sonst Datenverlust bei Absturz).
+        var done: [URL] = []
+        /// Letzter vorübergehender Fehler: mindestens eine Aufnahme bleibt gespeichert.
+        var keptError: Error?
+        /// Letzter dauerhafter Fehler: diese Aufnahme wurde gelöscht.
+        var discardedError: Error?
+    }
+
     // MARK: Start
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         L10n.lang = Lang.detect(Locale.preferredLanguages)
         Recorder.removeLeftoverFiles()   // Aufnahmen, die ein Absturz o. Ä. liegen gelassen hat
+        pending.removeExpired()          // aufbewahrte Aufnahmen älter als 7 Tage
         installEditMenu()
 
         overlay = Overlay()
@@ -51,7 +70,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self else { return }
             self.handle(self.tracker.otherKey(code, keyHeld: self.keys.isDown))
         }
+        // Jede Modifier-Änderung weitergeben, auch ohne Aufnahme (sonst zählte ein vorher gehaltenes ⇧).
+        keys.onModifiers = { [weak self] mods in
+            guard let self = self else { return }
+            if self.modes.modifiersChanged(mods, recording: self.tracker.isRecording) != nil {
+                self.updateModeLabel()
+            }
+        }
         keys.start()
+
+        // Wieder online und Aufnahmen gespeichert → nur Hinweis, nichts automatisch senden.
+        network.onBecameOnline = { [weak self] in
+            guard let self = self else { return }
+            guard !self.tracker.isRecording, !self.tracker.isProcessing, self.pending.count > 0 else { return }
+            self.overlay.showMessage(L10n.t(.msgPendingReady))
+        }
+        network.start()
 
         // Berechtigungen fragt der Einrichtungs-Assistent einzeln ab; hier nur still prüfen.
         checkAccessibility(prompt: false)
@@ -62,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        network.stop()
         maxDurationTimer?.invalidate()
         recorder.cancel()
         Recorder.removeLeftoverFiles()
@@ -137,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         revealed = false
         revealWork?.cancel()
+        modes.reset()
+        overlay.setModeLabel(nil)
         startMaxDurationTimer()
         if handsFree {
             reveal()
@@ -148,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             revealWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + tracker.tapThreshold, execute: work)
         }
+    }
+
+    /// Modus-Text in der Leiste an den aktuellen Modus anpassen.
+    private func updateModeLabel() {
+        overlay.setModeLabel(ModePrompt.overlayLabel(mode: modes.mode, target: settings.translateTarget))
     }
 
     /// Nach `PressTracker.maxRecordingDuration` die Aufnahme normal beenden (verarbeiten und einfügen).
@@ -182,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let front = NSWorkspace.shared.frontmostApplication
         let target = PasteTarget(pid: front?.processIdentifier, bundleID: front?.bundleIdentifier,
                                  appName: front?.localizedName)
+        let mode = modes.mode   // spätere Modifier-Ereignisse ändern dieses Diktat nicht mehr
         revealWork?.cancel()
         stopMaxDurationTimer()
         revealed = false
@@ -204,59 +247,107 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tracker.processingStarted()
         overlay.set(.processing)
 
+        let url = rec.url
+        transcribeAndClean(fileURL: url, apiKey: key, target: target, mode: mode,
+                           duration: rec.duration) { [weak self] result in
+            guard let self = self else { try? FileManager.default.removeItem(at: url); return }
+            switch result {
+            case .success(let text):
+                try? FileManager.default.removeItem(at: url)
+                if text.isEmpty {
+                    self.tracker.processingEnded()
+                    self.overlay.showMessage(L10n.t(.msgNothingRecognized))
+                    return
+                }
+                self.deliver(text, to: target)
+            case .failure(let e):
+                // Vorübergehender Fehler (offline, Groq ausgelastet, Key ungültig): Aufnahme aufbewahren.
+                if AppDelegate.isRetryable(e) {
+                    if self.pending.keep(url, mode: mode) != nil {
+                        self.tracker.processingEnded()
+                        NSLog("Utter: recording kept for later (%@)", AppDelegate.logDescription(e))
+                        self.overlay.showMessage(AppDelegate.savedMessage(for: e))
+                    } else {
+                        // Aufbewahren ging nicht: nicht „gespeichert“ melden.
+                        try? FileManager.default.removeItem(at: url)
+                        self.tracker.processingEnded()
+                        NSLog("Utter error: recording not kept (%@)", AppDelegate.logDescription(e))
+                        self.overlay.showMessage(L10n.t(.msgSaveFailed))
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                    self.fail(e)
+                }
+            }
+        }
+    }
+
+    /// Gemeinsame Verarbeitung für Live-Diktat und gespeicherte Aufnahmen:
+    /// transkribieren → filtern (auch „Thank you.“ bei kurzer Aufnahme) → optional aufräumen bzw.
+    /// Prompt/Übersetzen (429 → Ausweichmodell, sonst Rohtext). Prompt und Übersetzen nutzen das
+    /// Sprachmodell immer, auch wenn „Aufräumen“ aus ist. `duration`: Aufnahmedauer in Sekunden.
+    /// Fügt nichts ein und löscht keine Datei. `completion` läuft genau einmal auf dem Main-Thread.
+    /// Erfolg mit leerem Text = nichts erkannt. Fehler kommen nur aus der Transkription.
+    private func transcribeAndClean(fileURL: URL, apiKey: String, target: PasteTarget,
+                                    mode: DictationMode, duration: TimeInterval,
+                                    completion: @escaping (Result<String, Error>) -> Void) {
         let vocab = settings.vocabulary
         let lang: String? = settings.language == "auto" ? nil : settings.language
         let prompt: String? = vocab.isEmpty ? nil : String(vocab.joined(separator: ", ").prefix(600))
-        let cleanup = settings.cleanupEnabled
+        let useLLM = settings.cleanupEnabled || mode != .normal
         let llm = settings.cleanupModel
+        let translateTarget = settings.translateTarget
 
-        groq.transcribe(fileURL: rec.url, apiKey: key, model: settings.transcriptionModel,
+        groq.transcribe(fileURL: fileURL, apiKey: apiKey, model: settings.transcriptionModel,
                         language: lang, prompt: prompt) { [weak self] result in
             DispatchQueue.main.async {
-                try? FileManager.default.removeItem(at: rec.url)
-                guard let self = self else { return }
                 switch result {
                 case .failure(let e):
-                    self.fail(e)
+                    completion(.failure(e))
                 case .success(let raw):
-                    let text = TextFilter.clean(raw)
-                    if text.isEmpty {
-                        self.tracker.processingEnded()
-                        self.overlay.showMessage(L10n.t(.msgNothingRecognized))
-                        return
+                    var text = TextFilter.clean(raw)
+                    // Kurze, fast stille Aufnahme, deren ganzer Text eine Floskel ist → nichts erkannt.
+                    if FillerFilter.isHallucination(text, duration: duration) { text = "" }
+                    guard !text.isEmpty, useLLM, let self = self else {
+                        completion(.success(text)); return
                     }
-                    guard cleanup else { self.deliver(text, to: target); return }
-                    self.cleanupText(text, target: target, vocab: vocab, apiKey: key,
-                                     model: llm, mayRetry: true)
+                    self.cleanupText(text, appName: target.appName, vocab: vocab, mode: mode,
+                                     translateTarget: translateTarget, apiKey: apiKey,
+                                     model: llm, mayRetry: true, completion: completion)
                 }
             }
         }
     }
 
-    /// Aufräumen mit einmaligem Wechsel auf das Ausweichmodell bei 429; sonst Rohtext einfügen.
-    private func cleanupText(_ text: String, target: PasteTarget, vocab: [String], apiKey: String,
-                             model: CleanupModel, mayRetry: Bool) {
-        groq.cleanup(text: text, appName: target.appName, vocabulary: vocab,
+    /// Aufräumen bzw. Prompt/Übersetzen mit einmaligem Wechsel auf das Ausweichmodell bei 429;
+    /// sonst (oder bei unplausibler Antwort) Rohtext zurückgeben.
+    private func cleanupText(_ text: String, appName: String?, vocab: [String], mode: DictationMode,
+                             translateTarget: TranslateTarget, apiKey: String,
+                             model: CleanupModel, mayRetry: Bool,
+                             completion: @escaping (Result<String, Error>) -> Void) {
+        groq.cleanup(text: text, appName: appName, vocabulary: vocab, mode: mode, target: translateTarget,
                      apiKey: apiKey, model: model.rawValue) { [weak self] r in
             DispatchQueue.main.async {
-                guard let self = self else { return }
                 switch r {
                 case .success(let c):
-                    self.deliver(TextFilter.plausible(cleaned: c, raw: text) ? c : text, to: target)
+                    completion(.success(TextFilter.plausible(cleaned: c, raw: text, mode: mode) ? c : text))
                 case .failure(let e):
-                    if mayRetry, let g = e as? GroqError, case .http(429, _) = g,
+                    if mayRetry, let self = self, let g = e as? GroqError, case .http(429, _) = g,
                        let next = ModelPolicy.fallback(afterHTTPStatus: 429, from: model) {
-                        self.cleanupText(text, target: target, vocab: vocab, apiKey: apiKey,
-                                         model: next, mayRetry: false)
+                        self.cleanupText(text, appName: appName, vocab: vocab, mode: mode,
+                                         translateTarget: translateTarget, apiKey: apiKey,
+                                         model: next, mayRetry: false, completion: completion)
                     } else {
-                        self.deliver(text, to: target)   // Aufräumen fehlgeschlagen → Rohtext
+                        completion(.success(text))   // Aufräumen fehlgeschlagen/abgeschnitten → Rohtext
                     }
                 }
             }
         }
     }
 
-    private func deliver(_ text: String, to target: PasteTarget) {
+    /// - Returns: true, wenn eingefügt wurde (false: App gewechselt, Text unter „Letzten Text kopieren“).
+    @discardableResult
+    private func deliver(_ text: String, to target: PasteTarget) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         tracker.processingEnded()
 
@@ -265,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let pid = target.pid, nowPID == pid else {
             lastText = AppDelegate.withTrailingSpace(trimmed)
             overlay.showMessage(L10n.t(.msgNotPastedAppChanged))
-            return
+            return false
         }
 
         // In Terminals keine Zeilenumbrüche einfügen (sonst würde sofort ein Befehl ausgeführt).
@@ -273,6 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastText = t
         Paster.paste(t)
         overlay.set(.idle)
+        return true
     }
 
     /// Nach einem Satzende ein Leerzeichen anhängen, damit das nächste Diktat sauber anschließt.
@@ -291,6 +383,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let ns = e as NSError
         return "\(ns.domain) \(ns.code)"
+    }
+
+    /// Lohnt sich ein späterer neuer Versuch? (Entscheidung in `RetryPolicy`, Sources/Core.)
+    /// `.parse` entsteht nur bei 2xx mit unerwarteter Antwort (z. B. WLAN-Anmeldeseite) → vorübergehend.
+    private static func isRetryable(_ e: Error) -> Bool {
+        if let g = e as? GroqError {
+            switch g {
+            case .http(let code, _): return RetryPolicy.isRetryable(httpStatus: code)
+            case .parse: return true
+            }
+        }
+        let ns = e as NSError
+        return ns.domain == NSURLErrorDomain && RetryPolicy.isRetryable(urlErrorCode: ns.code)
+    }
+
+    /// Beim Senden gespeicherter Aufnahmen nach einem vorübergehenden Fehler ganz aufhören?
+    /// Ja bei Netzwerkfehlern und HTTP 401/429 (träfen jede weitere Datei genauso); sonst nur
+    /// diese Datei überspringen (bleibt gespeichert) und mit der nächsten weitermachen.
+    private static func stopsBatch(_ e: Error) -> Bool {
+        if let g = e as? GroqError {
+            switch g {
+            case .http(let code, _): return RetryPolicy.stopsBatch(httpStatus: code)
+            case .parse: return false
+            }
+        }
+        return (e as NSError).domain == NSURLErrorDomain
+    }
+
+    /// Meldung, wenn eine Aufnahme aufbewahrt wurde.
+    private static func savedMessage(for e: Error) -> String {
+        if let g = e as? GroqError, case .http(let code, _) = g {
+            if code == 401 { return L10n.t(.msgSavedInvalidKey) }
+            if (300...399).contains(code) { return L10n.t(.msgSavedOffline) }   // Umleitung ≈ kein Internet
+            return L10n.t(.msgSavedBusy)
+        }
+        return L10n.t(.msgSavedOffline)   // Netzwerkfehler, `.parse` (Anmeldeseite statt Groq)
     }
 
     private func fail(_ e: Error) {
@@ -356,6 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             tracker.reset()
         }
         settings.hotkey = k
+        modes = ModeTracker(hotkey: k)   // Übersetzen-Taste hängt von der Sprechtaste ab
         keys.hotkey = k   // startet den Monitor neu
     }
 
@@ -376,9 +505,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let keyName = KeyText.short(settings.hotkey)
         menu.addItem(info(L10n.t(.menuHoldToSpeak, keyName)))
         menu.addItem(info(L10n.t(.menuTapHint, keyName)))
+        menu.addItem(info(ModePrompt.menuHint(hotkey: settings.hotkey)))
         if settings.apiKey == nil { menu.addItem(info(L10n.t(.menuNoKeyWarning))) }
         if !AXIsProcessTrusted() { menu.addItem(info(L10n.t(.menuNoAccessWarning))) }
         menu.addItem(.separator())
+
+        // Abgelaufene nicht mehr anbieten (App kann tagelang laufen) – aber nie während eines Sendevorgangs.
+        if !tracker.isProcessing { pending.removeExpired() }
+        let pendingCount = pending.count
+        if pendingCount > 0 {
+            let busy = tracker.isRecording || tracker.isProcessing
+            let send = item(L10n.t(.menuSendPending, String(pendingCount)), #selector(sendPending))
+            send.isEnabled = !busy
+            menu.addItem(send)
+            let del = item(L10n.t(.menuDeletePending), #selector(deletePending))
+            del.isEnabled = !busy
+            menu.addItem(del)
+            menu.addItem(.separator())
+        }
 
         menu.addItem(item(L10n.t(.menuSetup), #selector(showSetup)))
 
@@ -407,6 +551,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         langItem.submenu = langMenu
         menu.addItem(langItem)
+
+        let targetItem = NSMenuItem(title: L10n.t(.menuTranslateTarget), action: nil, keyEquivalent: "")
+        let targetMenu = NSMenu()
+        targetMenu.autoenablesItems = false
+        let currentTarget = settings.translateTarget
+        for t in TranslateTarget.allCases {
+            let i = item(L10n.t(t.l10nKey), #selector(setTranslateTarget(_:)), checked: currentTarget == t)
+            i.representedObject = t.rawValue
+            targetMenu.addItem(i)
+        }
+        targetItem.submenu = targetMenu
+        targetItem.isEnabled = ModeTracker.translateModifier(for: settings.hotkey) != []
+        menu.addItem(targetItem)
 
         let keyItem = NSMenuItem(title: KeyText.menuTitle, action: nil, keyEquivalent: "")
         let keyMenu = NSMenu()
@@ -454,6 +611,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    // MARK: Gespeicherte Aufnahmen
+
+    /// Sendet alle gespeicherten Aufnahmen (älteste zuerst) durch dieselbe Verarbeitung wie ein Diktat
+    /// und fügt die Texte gesammelt in die App ein, die beim Klick vorne war.
+    @objc private func sendPending() {
+        // Ziel sofort merken. Ein Klick ins Statusmenü aktiviert Utter nicht, vorne ist also die App des Nutzers.
+        let front = NSWorkspace.shared.frontmostApplication
+        let isSelf = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        // Ist doch Utter vorne (z. B. Einrichtungsfenster), nicht einfügen: deliver() legt den Text dann
+        // nur unter „Letzten Text kopieren“ ab.
+        let target = PasteTarget(pid: isSelf ? nil : front?.processIdentifier, bundleID: front?.bundleIdentifier,
+                                 appName: front?.localizedName)
+        guard !tracker.isRecording, !tracker.isProcessing else { return }
+        pending.removeExpired()
+        let files = pending.files()
+        guard !files.isEmpty else { return }
+        guard let key = settings.apiKey else {
+            overlay.showMessage(L10n.t(.msgNoAPIKey))
+            return
+        }
+        tracker.processingStarted()   // blockiert neue Aufnahmen bis zum Ende
+        overlay.set(.processing)
+        sendPendingFiles(files, index: 0, apiKey: key, target: target, batch: PendingBatch())
+    }
+
+    /// Eine Datei nach der anderen. Erfolg → merken (gelöscht wird erst nach dem Einfügen), weiter.
+    /// Vorübergehender Fehler → Datei bleibt; bei Netzwerkfehler/401/429 aufhören (Rest bleibt
+    /// gespeichert), sonst weiter mit der nächsten. Dauerhafter Fehler → diese Datei löschen, weiter.
+    private func sendPendingFiles(_ files: [URL], index: Int, apiKey: String, target: PasteTarget,
+                                  batch: PendingBatch) {
+        guard index < files.count else {
+            finishPendingSend(batch, target: target)
+            return
+        }
+        let url = files[index]
+        // Im Modus der Aufnahme senden (steht im Dateinamen; alte Namen → Normal).
+        let mode = PendingFiles.mode(fromName: url.lastPathComponent)
+        transcribeAndClean(fileURL: url, apiKey: apiKey, target: target, mode: mode,
+                           duration: AppDelegate.audioDuration(of: url)) { [weak self] result in
+            guard let self = self else { return }
+            var next = batch
+            switch result {
+            case .success(let text):
+                next.done.append(url)
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { next.texts.append(trimmed) }
+            case .failure(let e):
+                NSLog("Utter error (saved recording): %@", AppDelegate.logDescription(e))
+                if AppDelegate.isRetryable(e) {
+                    next.keptError = e
+                    if AppDelegate.stopsBatch(e) {
+                        self.finishPendingSend(next, target: target)
+                        return
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                    next.discardedError = e
+                }
+            }
+            self.sendPendingFiles(files, index: index + 1, apiKey: apiKey, target: target, batch: next)
+        }
+    }
+
+    /// Dauer einer gespeicherten WAV-Datei in Sekunden. Unbekannt → `FillerFilter.maxDuration`,
+    /// damit der Floskel-Filter dann nichts verwirft.
+    private static func audioDuration(of url: URL) -> TimeInterval {
+        guard let f = try? AVAudioFile(forReading: url) else { return FillerFilter.maxDuration }
+        let rate = f.fileFormat.sampleRate
+        guard rate > 0 else { return FillerFilter.maxDuration }
+        return Double(f.length) / rate
+    }
+
+    /// Alle erkannten Texte einmal gemeinsam einfügen (ein einziger Einfügevorgang, keine
+    /// Zwischenablage-Konflikte). Terminals: mit Leerzeichen getrennt, sonst mit Leerzeile.
+    /// Erst danach die verarbeiteten Dateien löschen: `deliver()` legt den Text in jedem Fall
+    /// unter „Letzten Text kopieren“ ab (eingefügt oder App gewechselt).
+    private func finishPendingSend(_ batch: PendingBatch, target: PasteTarget) {
+        guard !batch.texts.isEmpty else {
+            pending.remove(batch.done)   // nichts erkannt – nichts zu verlieren
+            if let e = batch.keptError {
+                tracker.processingEnded()
+                overlay.showMessage(AppDelegate.savedMessage(for: e))
+            } else if let e = batch.discardedError {
+                fail(e)   // beendet die Verarbeitung und zeigt den Fehler
+            } else {
+                tracker.processingEnded()
+                overlay.showMessage(L10n.t(.msgNothingRecognized))
+            }
+            return
+        }
+        let separator = TerminalSafety.isTerminal(target.bundleID) ? " " : "\n\n"
+        let pasted = deliver(batch.texts.joined(separator: separator), to: target)
+        // Nur löschen, wenn wirklich eingefügt wurde. Bei „App gewechselt“ bleiben die Aufnahmen
+        // gespeichert (lieber später doppelt als verloren); der Text liegt zusätzlich im Menü.
+        if pasted { pending.remove(batch.done) }
+        // Rest noch gespeichert: darauf hinweisen (außer „App gewechselt“ steht schon da).
+        if pasted, batch.keptError != nil { overlay.showMessage(L10n.t(.msgSomeStillSaved)) }
+    }
+
+    @objc private func deletePending() {
+        guard !tracker.isRecording, !tracker.isProcessing else { return }
+        // Nur löschen, was beim Öffnen des Dialogs da war (nicht später hinzugekommene Aufnahmen).
+        let files = pending.files()
+        guard !files.isEmpty else { return }
+        let previous = NSWorkspace.shared.frontmostApplication
+        NSApp.activate(ignoringOtherApps: true)   // sonst erscheint der Dialog hinter anderen Fenstern
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.t(.alertDeletePendingTitle)
+        alert.informativeText = L10n.t(.alertDeletePendingText)
+        alert.addButton(withTitle: L10n.t(.alertDelete))
+        alert.addButton(withTitle: L10n.t(.alertCancel))
+        let response = alert.runModal()
+        _ = previous?.activate(options: [])   // Fokus an die vorherige App zurückgeben
+        guard response == .alertFirstButtonReturn else { return }
+        // Während der Dialog offen war, könnte ein Senden begonnen haben.
+        guard !tracker.isProcessing else { return }
+        pending.remove(files)
+    }
+
     @objc private func showSetup() {
         if onboarding == nil {
             onboarding = OnboardingWindowController(
@@ -487,6 +764,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func setLanguage(_ sender: NSMenuItem) {
         if let code = sender.representedObject as? String { settings.language = code }
     }
+    @objc private func setTranslateTarget(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let t = TranslateTarget(rawValue: raw) else { return }
+        settings.translateTarget = t
+        if tracker.isRecording { updateModeLabel() }   // „→ EN“ sofort anpassen
+    }
     @objc private func openDictionary() { NSWorkspace.shared.open(settings.dictionaryURL) }
     @objc private func copyLastText() {
         guard let t = lastText else { return }
@@ -494,10 +776,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
         NSPasteboard.general.setString(t, forType: .string)
     }
+    /// Öffnet die Bedienungshilfen-Einstellungen direkt – ohne zusätzliches System-Dialogfenster,
+    /// das sonst neben den Einstellungen offen bleibt. Nur beim allerersten Klick (auch über
+    /// Neustarts hinweg, gemerkt in UserDefaults) trägt `checkAccessibility(prompt: true)` Utter in
+    /// die Liste ein (macOS zeigt dann seinen eigenen Dialog, dessen Knopf zu den Einstellungen führt).
+    /// Jeder weitere Klick – oder wenn der Zugriff schon da ist – öffnet die Einstellungen.
     @objc private func openAccessibility() {
-        checkAccessibility(prompt: true)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+        let defaults = UserDefaults.standard
+        if AXIsProcessTrusted() || defaults.bool(forKey: AppDelegate.axPromptedKey) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        } else {
+            defaults.set(true, forKey: AppDelegate.axPromptedKey)
+            checkAccessibility(prompt: true)
         }
     }
     @objc private func toggleLogin() {

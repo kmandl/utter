@@ -25,6 +25,10 @@ enum L10nKey: CaseIterable {
     case msgSavedHint, msgLoginFailed, msgNotPastedAppChanged
     case errParse, errRecordStart
     case errGeneric, errInvalidKey, errTooLong, errRateLimit, errHTTP, errOffline
+    // Aufbewahrte Aufnahmen (offline)
+    case msgSavedOffline, msgSavedBusy, msgSavedInvalidKey, msgPendingReady, msgSaveFailed, msgSomeStillSaved
+    case menuSendPending, menuDeletePending
+    case alertDeletePendingTitle, alertDeletePendingText, alertDelete, alertCancel
     // Menü-Infozeilen
     case menuHoldToSpeak, menuTapHint, menuNoKeyWarning, menuNoAccessWarning
     // Menüpunkte
@@ -41,6 +45,9 @@ enum L10nKey: CaseIterable {
     case obKeyChoiceTitle, obKeyChoiceDesc, obOpenKeyboard, obDone, obKeySaveFailed
     // Wörterbuch-Datei (Kopfzeilen)
     case dictionaryHeader
+    // Modi (Prompt / Übersetzen)
+    case modePrompt, modeTranslate, menuTranslateTarget, menuModesHint, menuModesHintPromptOnly
+    case targetEnglish, targetGerman, targetSpanish, targetFrench, targetItalian
 }
 
 enum L10n {
@@ -98,6 +105,24 @@ enum L10n {
             return ("Groq limit reached – wait a moment", "Groq-Limit erreicht – kurz warten")
         case .errHTTP: return ("Groq error %@", "Groq-Fehler %@")
         case .errOffline: return ("No internet connection", "Keine Internetverbindung")
+
+        // Overlay-Texte kurz halten (Leiste max. 370 pt).
+        case .msgSavedOffline: return ("Offline – recording saved", "Offline – Aufnahme gespeichert")
+        case .msgSavedBusy: return ("Groq busy – recording saved", "Groq ausgelastet – Aufnahme gespeichert")
+        case .msgSavedInvalidKey:
+            return ("Invalid API key – recording saved", "API-Key ungültig – Aufnahme gespeichert")
+        case .msgPendingReady: return ("Saved recording ready (menu)", "Gespeicherte Aufnahme bereit (Menü)")
+        case .msgSaveFailed: return ("Could not save recording", "Aufnahme nicht speicherbar")
+        case .msgSomeStillSaved: return ("Some recordings still saved", "Einige Aufnahmen noch gespeichert")
+        case .menuSendPending: return ("Send saved recordings (%@)", "Gespeicherte Aufnahmen senden (%@)")
+        case .menuDeletePending: return ("Delete saved recordings", "Gespeicherte Aufnahmen löschen")
+        case .alertDeletePendingTitle:
+            return ("Delete saved recordings?", "Gespeicherte Aufnahmen löschen?")
+        case .alertDeletePendingText:
+            return ("They will be removed from this Mac and cannot be sent anymore.",
+                    "Sie werden von diesem Mac entfernt und können nicht mehr gesendet werden.")
+        case .alertDelete: return ("Delete", "Löschen")
+        case .alertCancel: return ("Cancel", "Abbrechen")
 
         case .menuHoldToSpeak:
             return ("Utter – hold %@ and speak", "Utter – %@ halten und sprechen")
@@ -175,6 +200,20 @@ enum L10n {
                 # damit Utter sie richtig schreibt. Zeilen mit # werden ignoriert.
                 # Beispiel: Kubernetes
                 """)
+
+        // Modi. Leisten-Texte sehr kurz halten (stehen rechts neben der Wellenform).
+        case .modePrompt: return ("Prompt", "Prompt")
+        case .modeTranslate: return ("→ %@", "→ %@")
+        case .menuTranslateTarget: return ("Translate to", "Übersetzen nach")
+        case .menuModesHint:
+            return ("While recording: ⇧ prompt · %@ translate", "Während der Aufnahme: ⇧ Prompt · %@ übersetzen")
+        case .menuModesHintPromptOnly: return ("While recording: ⇧ prompt", "Während der Aufnahme: ⇧ Prompt")
+        // Zielsprachen werden in ihrer eigenen Sprache angezeigt (Spec: English, Deutsch, Español, Français, Italiano).
+        case .targetEnglish: return ("English", "English")
+        case .targetGerman: return ("Deutsch", "Deutsch")
+        case .targetSpanish: return ("Español", "Español")
+        case .targetFrench: return ("Français", "Français")
+        case .targetItalian: return ("Italiano", "Italiano")
         }
     }
 }

@@ -62,6 +62,8 @@ final class Overlay {
     func set(_ state: OverlayState) {
         messageToken += 1
         reposition()
+        // Modus-Text gehört nur zur laufenden Aufnahme.
+        if state != .recording { view.modeLabel = nil }
         view.state = state
         panel.orderFrontRegardless()
     }
@@ -76,6 +78,10 @@ final class Overlay {
     }
 
     func setShowIdle(_ show: Bool) { view.showIdle = show }
+
+    /// Kurzer Modus-Text rechts neben der Wellenform (z. B. „Prompt“, „→ EN“); nil = keiner.
+    /// Wird nur im Aufnahme-Zustand gezeigt; jeder andere `set(_:)` löscht ihn.
+    func setModeLabel(_ text: String?) { view.modeLabel = text }
 
     /// Unten mittig auf dem Bildschirm, auf dem gerade die Maus ist (über dem Dock).
     func reposition() {
@@ -99,6 +105,8 @@ final class PillView: NSView {
         }
     }
     var showIdle = true { didSet { startTimer() } }
+    /// Modus-Text neben der Wellenform (nur bei `.recording`); die Pille wird dafür breiter.
+    var modeLabel: String? { didSet { if modeLabel != oldValue { startTimer() } } }
 
     private var hovering = false
     private var curW: CGFloat = 38
@@ -108,6 +116,13 @@ final class PillView: NSView {
     private var phase: CGFloat = 0
     private var timer: Timer?
     private let bottomInset: CGFloat = 8
+    private let barW: CGFloat = 3
+    private let barGap: CGFloat = 3.5
+    /// Abstand zwischen Wellenform und Modus-Text.
+    private let labelGap: CGFloat = 10
+    /// Breite der Pille ohne Modus-Text bzw. Höchstbreite mit Text.
+    private let recordingBaseW: CGFloat = 132
+    private let maxPillW: CGFloat = 370
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -139,8 +154,11 @@ final class PillView: NSView {
         case .idle:
             if hovering { return (58, 16, 1) }
             return showIdle ? (38, 8, 0.75) : (38, 8, 0)
-        case .recording, .processing:
-            return (132, 34, 1)
+        case .recording:
+            guard let label = modeLabel else { return (recordingBaseW, 34, 1) }
+            return (min(maxPillW, recordingBaseW + labelGap + textSize(label).width), 34, 1)
+        case .processing:
+            return (recordingBaseW, 34, 1)
         case .message(let t):
             return (min(370, textSize(t).width + 36), 34, 1)
         }
@@ -207,10 +225,18 @@ final class PillView: NSView {
 
         switch state {
         case .recording:
+            // Inhalt auf die Pille begrenzen (während sie breiter wird, ragt der Text sonst kurz heraus).
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            path.addClip()
             let n = levels.count
-            let barW: CGFloat = 3, gap: CGFloat = 3.5
+            let gap = barGap
             let total = CGFloat(n) * barW + CGFloat(n - 1) * gap
-            var x = r.midX - total / 2
+            var labelSize = NSSize.zero
+            if let label = modeLabel { labelSize = textSize(label) }
+            let labelW: CGFloat = modeLabel == nil ? 0 : labelGap + labelSize.width
+            let start = r.midX - (total + labelW) / 2
+            var x = start
             let maxH = r.height - 12
             for (i, lvl) in levels.enumerated() {
                 // zur Mitte hin etwas höher – wirkt lebendiger
@@ -220,6 +246,10 @@ final class PillView: NSView {
                 NSColor(calibratedWhite: 1, alpha: contentAlpha).setFill()
                 NSBezierPath(roundedRect: bar, xRadius: barW / 2, yRadius: barW / 2).fill()
                 x += barW + gap
+            }
+            if let label = modeLabel {
+                let p = NSPoint(x: start + total + labelGap, y: r.midY - labelSize.height / 2)
+                (label as NSString).draw(at: p, withAttributes: textAttributes(alpha: contentAlpha))
             }
         case .processing:
             for i in 0..<3 {

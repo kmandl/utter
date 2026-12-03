@@ -25,6 +25,20 @@ A recording can be up to **10 minutes** long; after that Utter stops it automati
 
 The default key is **fn / 🌐**. You can switch it in the menu bar under **Key**: fn / 🌐, Right ⌥ Option, Right ⌘ Command, or Control + ⌥.
 
+### Modes
+
+While recording (holding the key or hands-free), a quick tap on an extra key changes what Utter inserts. The bar shows the active mode next to the waveform.
+
+- **Tap ⇧ Shift → Prompt:** your thoughts become a clear request for an AI assistant (Goal, Context, Requirements, Expected result), in the language you spoke.
+- **Tap ⌥ Option → Translate** into the language chosen under **Translate to** in the menu bar (English, Deutsch, Español, Français, Italiano). If your key is Right ⌥, tap **⌃ Control** instead; with Control + ⌥ only Prompt is available.
+- Tap the same key again to go back to normal; each new recording starts in normal mode.
+
+Modes use the same Groq processing as the cleanup (even when **Clean up text** is Off); the transcript goes only to Groq, as with the cleanup.
+
+### No internet?
+
+If Utter can't reach Groq (no internet, Groq busy, or an invalid API key), your recording is **not lost**: it is saved on your Mac in `~/Library/Application Support/Utter/Pending` and the bar tells you (e.g. "Offline – recording saved"). When you're back online, Utter reminds you, but sends nothing on its own. Click into the app where the text should go, then choose **Send saved recordings** in the menu bar: the texts are inserted there together, oldest first. Saved recordings are deleted once they're sent, after 7 days at the latest, or right away with **Delete saved recordings**.
+
 ## What you need
 
 - macOS 12 or newer, Intel or Apple silicon
@@ -108,6 +122,7 @@ Pick the cleanup level under **Clean up text** in the menu bar (Off, Quality, Vo
 
 - Utter sends the following to Groq (`api.groq.com`) for processing: your **audio**, the **recognized text**, the **name of the frontmost app** (so the cleanup can match the context), your **language setting** (if not set to automatic) and the **terms from your dictionary** (as hints for recognition and cleanup). See Groq's privacy policy at [groq.com](https://groq.com).
 - Recordings are **deleted from your Mac right after** they are processed. Leftover temporary recordings (for example after a crash) are cleaned up at the next launch.
+- Exception: if a recording can't be sent (no internet, Groq busy, invalid key), it is **kept locally** in `~/Library/Application Support/Utter/Pending` (readable only by your user) until you send it, but **at most 7 days**. **Delete saved recordings** in the menu bar removes them right away.
 - To insert the text, Utter briefly puts it on the clipboard, marked as private to this Mac and transient (so well-behaved clipboard managers and Universal Clipboard skip it), and then restores your previous clipboard.
 - Your API key is stored in the **macOS Keychain** (service `com.kmandl.utter`), never in a file.
 - No analytics, no tracking; no server other than Groq's API is contacted.
@@ -129,7 +144,7 @@ Pick the cleanup level under **Clean up text** in the menu bar (Off, Quality, Vo
 1. Quit Utter from the menu bar (**Quit Utter**).
 2. Delete the app: `/Applications/Utter.app` (downloaded version) and/or `~/Applications/Utter.app` (built from source). Check both places.
 3. Optional clean-up:
-   - Delete `~/Library/Application Support/Utter` (your dictionary).
+   - Delete `~/Library/Application Support/Utter` (your dictionary and, in the `Pending` folder inside it, any recordings saved while offline).
    - In Keychain Access, delete the item `com.kmandl.utter` (your API key).
    - Built from source only: delete the local signing key and certificate in Terminal with `security delete-identity -c "Utter Local Signing" ~/Library/Keychains/login.keychain-db`.
    - Remove Utter from System Settings › Privacy & Security › Accessibility and from the Microphone list (same place, "Microphone").

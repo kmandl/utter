@@ -8,6 +8,9 @@ modelPolicyTests()
 terminalSafetyTests()
 cleanupPromptTests()
 hardeningMiscTests()
+offlineTests()
+modeTests()
+modePromptTests()
 
 if testFailures.isEmpty {
     print("All tests passed")

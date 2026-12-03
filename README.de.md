@@ -25,6 +25,20 @@ Eine Aufnahme darf bis zu **10 Minuten** lang sein; danach beendet Utter sie aut
 
 Standardmäßig ist es die Taste **fn / 🌐**. In der Menüleiste kannst du unter **Taste** wechseln: fn / 🌐, Rechte ⌥ Wahltaste, Rechte ⌘ Befehlstaste oder Control + ⌥.
 
+### Modi
+
+Während der Aufnahme (Taste gehalten oder freihändig) ändert ein kurzes Antippen einer Zusatztaste, was Utter einfügt. Die Leiste zeigt den aktiven Modus neben der Wellenform.
+
+- **⇧ Umschalttaste antippen → Prompt:** Deine Gedanken werden zu einer klaren Anfrage an einen KI-Assistenten (Ziel, Kontext, Anforderungen, Gewünschtes Ergebnis), in der Sprache, in der du gesprochen hast.
+- **⌥ Wahltaste antippen → Übersetzen** in die Sprache, die du in der Menüleiste unter **Übersetzen nach** gewählt hast (English, Deutsch, Español, Français, Italiano). Ist deine Taste die rechte ⌥, tippst du stattdessen **⌃ Control**; bei Control + ⌥ gibt es nur Prompt.
+- Dieselbe Taste noch einmal antippen = zurück zu normal; jede neue Aufnahme beginnt normal.
+
+Die Modi nutzen dieselbe Verarbeitung bei Groq wie das Aufräumen (auch wenn **Text aufräumen** aus ist); der Text geht nur an Groq, wie beim Aufräumen.
+
+### Kein Internet?
+
+Erreicht Utter Groq nicht (kein Internet, Groq ausgelastet oder API-Key ungültig), geht deine Aufnahme **nicht verloren**: Sie wird auf deinem Mac in `~/Library/Application Support/Utter/Pending` gespeichert, und die Leiste weist darauf hin (z. B. „Offline – Aufnahme gespeichert“). Bist du wieder online, erinnert Utter dich daran, sendet aber nichts von selbst. Klick in die App, in die der Text soll, und wähle in der Menüleiste **Gespeicherte Aufnahmen senden**: Die Texte werden dort gemeinsam eingefügt, die älteste zuerst. Gespeicherte Aufnahmen werden nach dem Senden gelöscht, spätestens nach 7 Tagen, oder sofort über **Gespeicherte Aufnahmen löschen**.
+
 ## Voraussetzungen
 
 - macOS 12 oder neuer, Intel oder Apple-Chip
@@ -108,6 +122,7 @@ Die Stufe wählst du in der Menüleiste unter **Text aufräumen** (Aus, Qualitä
 
 - Utter sendet Folgendes zur Verarbeitung an Groq (`api.groq.com`): dein **Audio**, den **erkannten Text**, den **Namen der vordersten App** (damit das Aufräumen zum Kontext passt), deine **Spracheinstellung** (falls nicht auf automatisch) und die **Begriffe aus deinem Wörterbuch** (als Hinweise für Erkennung und Aufräumen). Siehe die Datenschutzerklärung von Groq auf [groq.com](https://groq.com).
 - Aufnahmen werden **direkt nach der Verarbeitung von deinem Mac gelöscht**. Übrig gebliebene temporäre Aufnahmen (z. B. nach einem Absturz) werden beim nächsten Start entfernt.
+- Ausnahme: Kann eine Aufnahme nicht gesendet werden (kein Internet, Groq ausgelastet, Key ungültig), bleibt sie **lokal gespeichert** in `~/Library/Application Support/Utter/Pending` (nur für deinen Benutzer lesbar), bis du sie sendest, aber **höchstens 7 Tage**. **Gespeicherte Aufnahmen löschen** in der Menüleiste entfernt sie sofort.
 - Zum Einfügen legt Utter den Text kurz in die Zwischenablage, markiert als privat für diesen Mac und vorübergehend (so übergehen ihn sauber programmierte Zwischenablage-Manager und die universelle Zwischenablage), und stellt danach deine vorherige Zwischenablage wieder her.
 - Dein API-Key liegt im **macOS-Schlüsselbund** (Dienst `com.kmandl.utter`), nie in einer Datei.
 - Keine Nutzungsstatistik, kein Tracking; außer der Groq-API wird kein Server kontaktiert.
@@ -129,7 +144,7 @@ Die Stufe wählst du in der Menüleiste unter **Text aufräumen** (Aus, Qualitä
 1. Utter in der Menüleiste beenden (**Utter beenden**).
 2. Die App löschen: `/Applications/Utter.app` (heruntergeladene Version) und/oder `~/Applications/Utter.app` (selbst gebaut). Prüfe beide Orte.
 3. Optional aufräumen:
-   - `~/Library/Application Support/Utter` löschen (dein Wörterbuch).
+   - `~/Library/Application Support/Utter` löschen (dein Wörterbuch und, im Ordner `Pending` darin, offline gespeicherte Aufnahmen).
    - In der Schlüsselbundverwaltung den Eintrag `com.kmandl.utter` (dein API-Key) löschen.
    - Nur wenn selbst gebaut: den lokalen Signaturschlüssel samt Zertifikat im Terminal löschen mit `security delete-identity -c "Utter Local Signing" ~/Library/Keychains/login.keychain-db`.
    - Utter in den Systemeinstellungen unter Datenschutz & Sicherheit › Bedienungshilfen und in der Mikrofon-Liste (dort unter „Mikrofon“) entfernen.

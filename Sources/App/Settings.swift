@@ -28,6 +28,14 @@ final class Settings {
         get { d.string(forKey: "hotkey").flatMap { Hotkey(rawValue: $0) } ?? .fn }
         set { d.set(newValue.rawValue, forKey: "hotkey") }
     }
+    /// Zielsprache des Übersetzen-Modus (Standard: Englisch bei deutscher Oberfläche, sonst Deutsch).
+    var translateTarget: TranslateTarget {
+        get {
+            d.string(forKey: "translateTarget").flatMap { TranslateTarget(rawValue: $0) }
+                ?? TranslateTarget.defaultTarget(uiLang: L10n.lang)
+        }
+        set { d.set(newValue.rawValue, forKey: "translateTarget") }
+    }
     /// Einrichtungs-Assistent wurde mit „Fertig“ abgeschlossen.
     var onboardingDone: Bool {
         get { d.bool(forKey: "onboardingDone") }

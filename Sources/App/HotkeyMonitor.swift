@@ -5,6 +5,9 @@ final class HotkeyMonitor {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
     var onKeyDown: ((UInt16) -> Void)?
+    /// Bei JEDEM flagsChanged-Ereignis (global und lokal), auch außerhalb einer Aufnahme –
+    /// `ModeTracker` braucht den vollständigen Verlauf, damit ein vorher gehaltenes ⇧ nicht zählt.
+    var onModifiers: ((Mods) -> Void)?
 
     /// Bei Änderung wird der Monitor neu gestartet (Zustand zurückgesetzt).
     var hotkey: Hotkey {
@@ -48,6 +51,7 @@ final class HotkeyMonitor {
         if f.contains(.option) { m.insert(.option) }
         if f.contains(.command) { m.insert(.command) }
         if f.contains(.function) { m.insert(.function) }
+        if f.contains(.shift) { m.insert(.shift) }
         // Geräteabhängige Bits (IOKit NX_DEVICERALTKEYMASK / NX_DEVICERCMDKEYMASK)
         if f.rawValue & 0x40 != 0 { m.insert(.rightOption) }
         if f.rawValue & 0x10 != 0 { m.insert(.rightCommand) }
@@ -55,7 +59,10 @@ final class HotkeyMonitor {
     }
 
     private func handleFlags(_ e: NSEvent) {
-        guard let down = hotkey.isDown(keyCode: e.keyCode, mods: HotkeyMonitor.mods(from: e.modifierFlags)) else { return }
+        let mods = HotkeyMonitor.mods(from: e.modifierFlags)
+        // Zuerst die Modifier melden (vor einem möglichen Aufnahmestart durch dasselbe Ereignis).
+        onModifiers?(mods)
+        guard let down = hotkey.isDown(keyCode: e.keyCode, mods: mods) else { return }
         if down && !isDown {
             isDown = true
             onPress?()

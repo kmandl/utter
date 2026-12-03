@@ -11,6 +11,8 @@ struct Mods: OptionSet {
     /// Flags bleiben auch bei gehaltener linker Taste gesetzt).
     static let rightOption = Mods(rawValue: 1 << 4)
     static let rightCommand = Mods(rawValue: 1 << 5)
+    /// ⇧ (links oder rechts); schaltet während der Aufnahme den Prompt-Modus.
+    static let shift = Mods(rawValue: 1 << 6)
 }
 
 /// Wählbare Push-to-talk-Taste.
