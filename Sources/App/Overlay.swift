@@ -1,0 +1,241 @@
+import AppKit
+
+enum OverlayState: Equatable {
+    case idle
+    case recording
+    case processing
+    case message(String)
+}
+
+/// Fenster, das nie Fokus bekommt – so bleibt der Cursor in deiner App.
+final class OverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Die kleine Pille unten in der Bildschirmmitte.
+final class Overlay {
+    private let panel: OverlayPanel
+    private let view: PillView
+    private var messageToken = 0
+
+    var onClick: (() -> Void)? {
+        get { view.onClick }
+        set { view.onClick = newValue }
+    }
+    var levelProvider: (() -> Float)? {
+        get { view.levelProvider }
+        set { view.levelProvider = newValue }
+    }
+
+    init() {
+        let size = NSSize(width: 380, height: 64)
+        panel = OverlayPanel(contentRect: NSRect(origin: .zero, size: size),
+                             styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.becomesKeyOnlyIfNeeded = true
+
+        view = PillView(frame: NSRect(origin: .zero, size: size))
+        view.showIdle = Settings.shared.alwaysShowBar
+        panel.contentView = view
+
+        reposition()
+        panel.orderFrontRegardless()
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.reposition()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.reposition()
+        }
+    }
+
+    func set(_ state: OverlayState) {
+        messageToken += 1
+        reposition()
+        view.state = state
+        panel.orderFrontRegardless()
+    }
+
+    func showMessage(_ text: String) {
+        set(.message(text))
+        let token = messageToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            guard let self = self, self.messageToken == token else { return }
+            self.view.state = .idle
+        }
+    }
+
+    func setShowIdle(_ show: Bool) { view.showIdle = show }
+
+    /// Unten mittig auf dem Bildschirm, auf dem gerade die Maus ist (über dem Dock).
+    func reposition() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+            ?? NSScreen.main ?? NSScreen.screens.first
+        guard let vf = screen?.visibleFrame else { return }
+        let size = panel.frame.size
+        panel.setFrameOrigin(NSPoint(x: (vf.midX - size.width / 2).rounded(), y: vf.minY + 4))
+    }
+}
+
+final class PillView: NSView {
+    var onClick: (() -> Void)?
+    var levelProvider: (() -> Float)?
+
+    var state: OverlayState = .idle {
+        didSet {
+            if state == .recording { levels = Array(repeating: 0, count: levels.count) }
+            startTimer()
+        }
+    }
+    var showIdle = true { didSet { startTimer() } }
+
+    private var hovering = false
+    private var curW: CGFloat = 38
+    private var curH: CGFloat = 8
+    private var curA: CGFloat = 0
+    private var levels = [CGFloat](repeating: 0, count: 15)
+    private var phase: CGFloat = 0
+    private var timer: Timer?
+    private let bottomInset: CGFloat = 8
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        startTimer()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        let r = NSRect(x: bounds.midX - 45, y: 0, width: 90, height: 36)
+        addTrackingArea(NSTrackingArea(rect: r, options: [.mouseEnteredAndExited, .activeAlways],
+                                       owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true; startTimer() }
+    override func mouseExited(with event: NSEvent) { hovering = false; startTimer() }
+    override func mouseDown(with event: NSEvent) {
+        if pillRect().insetBy(dx: -6, dy: -6).contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    // MARK: Animation
+
+    private func target() -> (w: CGFloat, h: CGFloat, a: CGFloat) {
+        switch state {
+        case .idle:
+            if hovering { return (58, 16, 1) }
+            return showIdle ? (38, 8, 0.75) : (38, 8, 0)
+        case .recording, .processing:
+            return (132, 34, 1)
+        case .message(let t):
+            return (min(370, textSize(t).width + 36), 34, 1)
+        }
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func tick() {
+        let t = target()
+        let k: CGFloat = 0.22
+        curW += (t.w - curW) * k
+        curH += (t.h - curH) * k
+        curA += (t.a - curA) * k
+        phase += 0.12
+
+        if state == .recording, let lvl = levelProvider?() {
+            let jitter = CGFloat.random(in: 0.75...1.0)
+            levels.removeFirst()
+            levels.append(CGFloat(lvl) * jitter)
+        }
+
+        let settled = abs(t.w - curW) < 0.3 && abs(t.h - curH) < 0.3 && abs(t.a - curA) < 0.005
+        let animatedContent = state == .recording || state == .processing
+        if settled && !animatedContent {
+            curW = t.w; curH = t.h; curA = t.a
+            timer?.invalidate()
+            timer = nil
+        }
+        needsDisplay = true
+    }
+
+    // MARK: Zeichnen
+
+    private func pillRect() -> NSRect {
+        NSRect(x: bounds.midX - curW / 2, y: bottomInset, width: curW, height: curH)
+    }
+
+    private func textAttributes(alpha: CGFloat) -> [NSAttributedString.Key: Any] {
+        [.font: NSFont.systemFont(ofSize: 12, weight: .medium),
+         .foregroundColor: NSColor(calibratedWhite: 1, alpha: alpha)]
+    }
+    private func textSize(_ s: String) -> NSSize {
+        (s as NSString).size(withAttributes: textAttributes(alpha: 1))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard curA > 0.01 else { return }
+        let r = pillRect()
+        let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        NSColor(calibratedWhite: 0.07, alpha: 0.9 * curA).setFill()
+        path.fill()
+        NSColor(calibratedWhite: 1, alpha: 0.25 * curA).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+
+        // Inhalt erst einblenden, wenn die Pille groß genug ist
+        let contentAlpha = max(0, min(1, (curH - 20) / 14)) * curA
+        guard contentAlpha > 0.02 else { return }
+
+        switch state {
+        case .recording:
+            let n = levels.count
+            let barW: CGFloat = 3, gap: CGFloat = 3.5
+            let total = CGFloat(n) * barW + CGFloat(n - 1) * gap
+            var x = r.midX - total / 2
+            let maxH = r.height - 12
+            for (i, lvl) in levels.enumerated() {
+                // zur Mitte hin etwas höher – wirkt lebendiger
+                let center = 1 - abs(CGFloat(i) - CGFloat(n - 1) / 2) / CGFloat(n) * 0.6
+                let h = max(3, min(maxH, lvl * maxH * 1.4 * center))
+                let bar = NSRect(x: x, y: r.midY - h / 2, width: barW, height: h)
+                NSColor(calibratedWhite: 1, alpha: contentAlpha).setFill()
+                NSBezierPath(roundedRect: bar, xRadius: barW / 2, yRadius: barW / 2).fill()
+                x += barW + gap
+            }
+        case .processing:
+            for i in 0..<3 {
+                let a = 0.25 + 0.75 * (0.5 + 0.5 * sin(phase * 1.3 - CGFloat(i) * 0.9))
+                let d: CGFloat = 6
+                let cx = r.midX + CGFloat(i - 1) * 12
+                let dot = NSRect(x: cx - d / 2, y: r.midY - d / 2, width: d, height: d)
+                NSColor(calibratedWhite: 1, alpha: contentAlpha * a).setFill()
+                NSBezierPath(ovalIn: dot).fill()
+            }
+        case .message(let t):
+            let size = textSize(t)
+            let p = NSPoint(x: r.midX - size.width / 2, y: r.midY - size.height / 2)
+            (t as NSString).draw(at: p, withAttributes: textAttributes(alpha: contentAlpha))
+        case .idle:
+            break
+        }
+    }
+}
