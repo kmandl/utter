@@ -1,8 +1,10 @@
 {
   "name": "utter",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Install, update and set up Utter, a free open-source push-to-talk dictation app for macOS, guided by Claude Code.",
-  "author": { "name": "kmandl" },
+  "author": {
+    "name": "kmandl"
+  },
   "homepage": "https://github.com/kmandl/utter",
   "license": "MIT"
 }
