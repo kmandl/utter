@@ -27,7 +27,7 @@ enum L10nKey: CaseIterable {
     case errGeneric, errInvalidKey, errTooLong, errRateLimit, errHTTP, errOffline
     // Aufbewahrte Aufnahmen (offline)
     case msgSavedOffline, msgSavedBusy, msgSavedInvalidKey, msgPendingReady, msgSaveFailed, msgSomeStillSaved
-    case msgModeFailed, msgCleanupFailed
+    case msgModeFailed, msgCleanupFailed, msgStillOffline, msgStillProcessing
     case menuSendPending, menuDeletePending
     case alertDeletePendingTitle, alertDeletePendingText, alertDelete, alertCancel
     // Menü-Infozeilen
@@ -117,6 +117,8 @@ enum L10n {
         case .msgSomeStillSaved: return ("Some recordings still saved", "Einige Aufnahmen noch gespeichert")
         case .msgModeFailed: return ("AI step failed – raw text pasted", "KI-Schritt fehlgeschlagen – Rohtext")
         case .msgCleanupFailed: return ("Cleanup failed – raw text pasted", "Aufräumen fehlgeschlagen – Rohtext")
+        case .msgStillOffline: return ("Still offline", "Noch offline")
+        case .msgStillProcessing: return ("Still processing…", "Moment, verarbeite noch …")
         case .menuSendPending: return ("Send saved recordings (%@)", "Gespeicherte Aufnahmen senden (%@)")
         case .menuDeletePending: return ("Delete saved recordings", "Gespeicherte Aufnahmen löschen")
         case .alertDeletePendingTitle:

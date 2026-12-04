@@ -67,7 +67,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         updateStatusIcon()
 
-        keys.onPress = { [weak self] in self?.handle(self?.tracker.press(at: AppDelegate.now()) ?? .none) }
+        keys.onPress = { [weak self] in
+            guard let self = self else { return }
+            // Während der Verarbeitung startet keine Aufnahme (PressTracker meldet .none) – Bescheid geben.
+            let busy = self.tracker.isProcessing
+            self.handle(self.tracker.press(at: AppDelegate.now()))
+            if busy { self.showBusy() }
+        }
         keys.onRelease = { [weak self] in self?.handle(self?.tracker.release(at: AppDelegate.now()) ?? .none) }
         keys.onKeyDown = { [weak self] code in
             guard let self = self else { return }
@@ -142,7 +148,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    private func pillClicked() { handle(tracker.click()) }
+    private func pillClicked() {
+        let busy = tracker.isProcessing
+        handle(tracker.click())
+        if busy { showBusy() }
+    }
+
+    /// Taste/Klick während der Verarbeitung: kurz „Moment, verarbeite noch …“ zeigen, danach wieder
+    /// die Verarbeitungs-Punkte (oder Leerlauf, falls inzwischen fertig).
+    private func showBusy() {
+        overlay.showMessage(L10n.t(.msgStillProcessing), thenRestore: { [weak self] in
+            (self?.tracker.isProcessing ?? false) ? .processing : .idle
+        })
+    }
 
     private func handle(_ action: PressAction) {
         switch action {
@@ -246,6 +264,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.showMessage(L10n.t(.msgNoAPIKey))
             return
         }
+        // Kein Netz: sofort aufbewahren statt bis zum Zeitlimit zu warten (sonst wäre die Taste
+        // so lange blockiert und ein nächstes Diktat ginge verloren).
+        if !network.isOnline {
+            keepForLater(rec.url, mode: mode, message: L10n.t(.msgSavedOffline), reason: "offline")
+            return
+        }
 
         tracker.processingStarted()
         overlay.set(.processing)
@@ -266,22 +290,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .failure(let e):
                 // Vorübergehender Fehler (offline, Groq ausgelastet, Key ungültig): Aufnahme aufbewahren.
                 if AppDelegate.isRetryable(e) {
-                    if self.pending.keep(url, mode: mode) != nil {
-                        self.tracker.processingEnded()
-                        NSLog("Utter: recording kept for later (%@)", AppDelegate.logDescription(e))
-                        self.overlay.showMessage(AppDelegate.savedMessage(for: e))
-                    } else {
-                        // Aufbewahren ging nicht: nicht „gespeichert“ melden.
-                        try? FileManager.default.removeItem(at: url)
-                        self.tracker.processingEnded()
-                        NSLog("Utter error: recording not kept (%@)", AppDelegate.logDescription(e))
-                        self.overlay.showMessage(L10n.t(.msgSaveFailed))
-                    }
+                    self.keepForLater(url, mode: mode, message: AppDelegate.savedMessage(for: e),
+                                      reason: AppDelegate.logDescription(e))
                 } else {
                     try? FileManager.default.removeItem(at: url)
                     self.fail(e)
                 }
             }
+        }
+    }
+
+    /// Aufnahme für später aufbewahren (im Modus der Aufnahme), Verarbeitung beenden und `message`
+    /// zeigen. Geht das Aufbewahren nicht, die Datei löschen und nicht „gespeichert“ melden.
+    /// `reason`: nur für das Protokoll (nie Diktat-Inhalte).
+    private func keepForLater(_ url: URL, mode: DictationMode, message: String, reason: String) {
+        if pending.keep(url, mode: mode) != nil {
+            tracker.processingEnded()
+            NSLog("Utter: recording kept for later (%@)", reason)
+            overlay.showMessage(message)
+        } else {
+            try? FileManager.default.removeItem(at: url)
+            tracker.processingEnded()
+            NSLog("Utter error: recording not kept (%@)", reason)
+            overlay.showMessage(L10n.t(.msgSaveFailed))
         }
     }
 
@@ -648,6 +679,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !files.isEmpty else { return }
         guard let key = settings.apiKey else {
             overlay.showMessage(L10n.t(.msgNoAPIKey))
+            return
+        }
+        // Kein Netz: gar nicht erst anfangen, Aufnahmen bleiben gespeichert.
+        guard network.isOnline else {
+            overlay.showMessage(L10n.t(.msgStillOffline))
             return
         }
         tracker.processingStarted()   // blockiert neue Aufnahmen bis zum Ende

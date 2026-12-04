@@ -17,8 +17,10 @@ final class GroqClient {
     private let base = URL(string: "https://api.groq.com/openai/v1")!
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 120   // Uploads bis 10 Minuten Audio (~19 MB)
-        c.timeoutIntervalForResource = 300
+        // Leerlauf-Zeitlimit: so lange darf zwischen zwei Datenpaketen nichts kommen (z. B. WLAN ohne
+        // Internet). Lange Uploads (bis 10 Minuten Audio, ~19 MB) laufen weiter, solange Daten fließen.
+        c.timeoutIntervalForRequest = 30
+        c.timeoutIntervalForResource = 300   // Obergrenze für die ganze Anfrage
         return URLSession(configuration: c)
     }()
 

@@ -39,6 +39,8 @@ Modes use the same Groq processing as the cleanup (even when **Clean up text** i
 
 If Utter can't reach Groq (no internet, Groq busy, or an invalid API key), your recording is **not lost**: it is saved on your Mac in `~/Library/Application Support/Utter/Pending` and the bar tells you (e.g. "Offline – recording saved"). When you're back online, Utter reminds you, but sends nothing on its own. Click into the app where the text should go, then choose **Send saved recordings** in the menu bar: the texts are inserted there together, oldest first. Saved recordings are deleted once they're sent, after 7 days at the latest, or right away with **Delete saved recordings**.
 
+When there's no connection, Utter saves the recording right away instead of waiting. While a recording is still being processed, the bar says so and a new recording can't start yet.
+
 ## What you need
 
 - macOS 12 or newer, Intel or Apple silicon

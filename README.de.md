@@ -39,6 +39,8 @@ Die Modi nutzen dieselbe Verarbeitung bei Groq wie das Aufräumen (auch wenn **T
 
 Erreicht Utter Groq nicht (kein Internet, Groq ausgelastet oder API-Key ungültig), geht deine Aufnahme **nicht verloren**: Sie wird auf deinem Mac in `~/Library/Application Support/Utter/Pending` gespeichert, und die Leiste weist darauf hin (z. B. „Offline – Aufnahme gespeichert“). Bist du wieder online, erinnert Utter dich daran, sendet aber nichts von selbst. Klick in die App, in die der Text soll, und wähle in der Menüleiste **Gespeicherte Aufnahmen senden**: Die Texte werden dort gemeinsam eingefügt, die älteste zuerst. Gespeicherte Aufnahmen werden nach dem Senden gelöscht, spätestens nach 7 Tagen, oder sofort über **Gespeicherte Aufnahmen löschen**.
 
+Ohne Verbindung speichert Utter die Aufnahme sofort, statt zu warten. Solange eine Aufnahme noch verarbeitet wird, zeigt die Leiste das an, und eine neue Aufnahme kann noch nicht starten.
+
 ## Voraussetzungen
 
 - macOS 12 oder neuer, Intel oder Apple-Chip

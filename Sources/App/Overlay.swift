@@ -69,11 +69,18 @@ final class Overlay {
     }
 
     func showMessage(_ text: String) {
+        showMessage(text, thenRestore: { .idle })
+    }
+
+    /// Meldung kurz zeigen und danach in den Zustand zurückkehren, den `restore` dann liefert
+    /// (z. B. wieder die Verarbeitungs-Punkte, falls noch verarbeitet wird). Ein späterer
+    /// `set(_:)`/`showMessage` gewinnt: Dann wird nichts wiederhergestellt.
+    func showMessage(_ text: String, thenRestore restore: @escaping () -> OverlayState) {
         set(.message(text))
         let token = messageToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
             guard let self = self, self.messageToken == token else { return }
-            self.view.state = .idle
+            self.view.state = restore()
         }
     }
 

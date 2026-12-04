@@ -85,10 +85,14 @@ func offlineTests() {
         check(L10n.text(.msgSaveFailed, .de) == "Aufnahme nicht speicherbar", "saveFailedGerman")
         check(L10n.text(.msgSomeStillSaved, .en) == "Some recordings still saved", "someStillSavedEnglish")
         check(L10n.text(.msgSomeStillSaved, .de) == "Einige Aufnahmen noch gespeichert", "someStillSavedGerman")
+        check(L10n.text(.msgStillOffline, .en) == "Still offline", "stillOfflineEnglish")
+        check(L10n.text(.msgStillOffline, .de) == "Noch offline", "stillOfflineGerman")
+        check(L10n.text(.msgStillProcessing, .en) == "Still processing…", "stillProcessingEnglish")
+        check(L10n.text(.msgStillProcessing, .de) == "Moment, verarbeite noch …", "stillProcessingGerman")
         // Overlay-Meldungen müssen in die Leiste (max. 370 pt) passen.
         var fits = true
         for k in [L10nKey.msgSavedOffline, .msgSavedBusy, .msgSavedInvalidKey, .msgPendingReady,
-                  .msgSaveFailed, .msgSomeStillSaved] {
+                  .msgSaveFailed, .msgSomeStillSaved, .msgStillOffline, .msgStillProcessing] {
             for l in [Lang.en, .de] where L10n.text(k, l).count > 40 { fits = false }
         }
         check(fits, "overlayMessagesShort")
