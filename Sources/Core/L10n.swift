@@ -27,6 +27,7 @@ enum L10nKey: CaseIterable {
     case errGeneric, errInvalidKey, errTooLong, errRateLimit, errHTTP, errOffline
     // Aufbewahrte Aufnahmen (offline)
     case msgSavedOffline, msgSavedBusy, msgSavedInvalidKey, msgPendingReady, msgSaveFailed, msgSomeStillSaved
+    case msgModeFailed, msgCleanupFailed
     case menuSendPending, menuDeletePending
     case alertDeletePendingTitle, alertDeletePendingText, alertDelete, alertCancel
     // Menü-Infozeilen
@@ -114,6 +115,8 @@ enum L10n {
         case .msgPendingReady: return ("Saved recording ready (menu)", "Gespeicherte Aufnahme bereit (Menü)")
         case .msgSaveFailed: return ("Could not save recording", "Aufnahme nicht speicherbar")
         case .msgSomeStillSaved: return ("Some recordings still saved", "Einige Aufnahmen noch gespeichert")
+        case .msgModeFailed: return ("AI step failed – raw text pasted", "KI-Schritt fehlgeschlagen – Rohtext")
+        case .msgCleanupFailed: return ("Cleanup failed – raw text pasted", "Aufräumen fehlgeschlagen – Rohtext")
         case .menuSendPending: return ("Send saved recordings (%@)", "Gespeicherte Aufnahmen senden (%@)")
         case .menuDeletePending: return ("Delete saved recordings", "Gespeicherte Aufnahmen löschen")
         case .alertDeletePendingTitle:
@@ -135,9 +138,9 @@ enum L10n {
         case .menuCleanup: return ("Clean up text", "Text aufräumen")
         case .cleanupOff: return ("Off", "Aus")
         case .cleanupQuality:
-            return ("Quality (best text, ~150/day)", "Qualität (bester Text, ~150/Tag)")
+            return ("Quality (best text)", "Qualität (bester Text)")
         case .cleanupVolume:
-            return ("Volume (more dictations/day)", "Viel (mehr Diktate/Tag)")
+            return ("Fast (lighter model)", "Schnell (leichteres Modell)")
         case .menuLanguage: return ("Language", "Sprache")
         case .langAuto: return ("Detect automatically", "Automatisch erkennen")
         case .langGerman: return ("German", "Deutsch")

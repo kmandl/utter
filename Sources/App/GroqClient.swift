@@ -12,7 +12,7 @@ enum GroqError: LocalizedError {
     }
 }
 
-/// Spricht mit der (OpenAI-kompatiblen) Groq-API: Whisper für Sprache→Text, Llama zum Aufräumen.
+/// Spricht mit der (OpenAI-kompatiblen) Groq-API: Whisper für Sprache→Text, GPT-OSS zum Aufräumen.
 final class GroqClient {
     private let base = URL(string: "https://api.groq.com/openai/v1")!
     private let session: URLSession = {
@@ -101,7 +101,9 @@ final class GroqClient {
         let payload: [String: Any] = [
             "model": model,
             "temperature": 0,
-            "max_tokens": 2048,
+            "max_completion_tokens": 4096,   // enthält auch das (kurze) Nachdenken des Modells
+            "reasoning_effort": "low",
+            "include_reasoning": false,
             "messages": [
                 ["role": "system", "content": ModePrompt.system(mode: mode, target: target, appName: appName,
                                                                vocabulary: vocabulary)],

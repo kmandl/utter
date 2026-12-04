@@ -2,8 +2,9 @@ import Foundation
 
 /// Modell für das Aufräumen des Textes (Groq).
 enum CleanupModel: String, CaseIterable {
-    case quality = "llama-3.3-70b-versatile"
-    case volume = "llama-3.1-8b-instant"
+    // Die früheren Llama-Modelle hat Groq am 16.08.2026 abgeschaltet.
+    case quality = "openai/gpt-oss-120b"
+    case volume = "openai/gpt-oss-20b"
 }
 
 enum ModelPolicy {

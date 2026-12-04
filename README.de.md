@@ -113,10 +113,9 @@ Das holt die neueste Version und baut neu. Falls du Dateien im Ordner geändert 
 Utter ist kostenlos, ebenso der kostenlose Tarif von Groq. Stand Dezember 2026 (Limits können sich ändern; deinen aktuellen Verbrauch siehst du auf [console.groq.com](https://console.groq.com)):
 
 - **Spracherkennung:** etwa 2.000 Aufnahmen und etwa 8 Stunden Audio pro Tag
-- **Text aufräumen, „Qualität“:** etwa 150 Diktate pro Tag, bestes Ergebnis
-- **Text aufräumen, „Viel“:** deutlich mehr Diktate pro Tag
+- **Text aufräumen, Prompt und Übersetzen:** grob 200 Diktate pro Tag und Modell (jedes Modell hat ein eigenes Tageskontingent)
 
-Die Stufe wählst du in der Menüleiste unter **Text aufräumen** (Aus, Qualität, Viel). Ist das Limit von „Qualität“ erreicht, wechselt Utter automatisch zu „Viel“. Ist auch das aufgebraucht, fügt es den rohen erkannten Text ein.
+Die Stufe wählst du in der Menüleiste unter **Text aufräumen** (Aus, Qualität, Schnell). Ist das Kontingent von „Qualität“ aufgebraucht, wechselt Utter automatisch zu „Schnell“. Ist auch das aufgebraucht, fügt es den rohen erkannten Text ein.
 
 ## Datenschutz
 

@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let tracker = PressTracker()
     /// Ausgabe-Modus (Normal / Prompt / Übersetzen) der laufenden Aufnahme; bei Tastenwechsel neu angelegt.
     private var modes = ModeTracker(hotkey: Settings.shared.hotkey)
+    /// Hinweis, der nach dem nächsten Einfügen gezeigt wird (z. B. Modus fehlgeschlagen → Rohtext).
+    private var pendingNotice: String?
+    private var cleanupFailureShown = false
     private var revealed = false
     private var revealWork: DispatchWorkItem?
     private var lastText: String?
@@ -330,7 +333,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 switch r {
                 case .success(let c):
-                    completion(.success(TextFilter.plausible(cleaned: c, raw: text, mode: mode) ? c : text))
+                    let ok = TextFilter.plausible(cleaned: c, raw: text, mode: mode)
+                    if !ok, mode != .normal { self?.pendingNotice = L10n.t(.msgModeFailed) }
+                    completion(.success(ok ? c : text))
                 case .failure(let e):
                     if mayRetry, let self = self, let g = e as? GroqError, case .http(429, _) = g,
                        let next = ModelPolicy.fallback(afterHTTPStatus: 429, from: model) {
@@ -338,7 +343,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                          translateTarget: translateTarget, apiKey: apiKey,
                                          model: next, mayRetry: false, completion: completion)
                     } else {
-                        completion(.success(text))   // Aufräumen fehlgeschlagen/abgeschnitten → Rohtext
+                        // Aufräumen/Modus fehlgeschlagen oder abgeschnitten → Rohtext. Bei Prompt/Übersetzen
+                        // Bescheid geben, damit niemand glaubt, der Text sei umgewandelt.
+                        NSLog("Utter LLM step failed: %@", AppDelegate.logDescription(e))
+                        if mode != .normal {
+                            self?.pendingNotice = L10n.t(.msgModeFailed)
+                        } else if self?.cleanupFailureShown == false {
+                            // Beim normalen Aufräumen einmal pro Sitzung melden (sonst fiele ein
+                            // dauerhaftes Problem, z. B. ein abgeschaltetes Modell, nie auf).
+                            self?.cleanupFailureShown = true
+                            self?.pendingNotice = L10n.t(.msgCleanupFailed)
+                        }
+                        completion(.success(text))
                     }
                 }
             }
@@ -355,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let nowPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let pid = target.pid, nowPID == pid else {
             lastText = AppDelegate.withTrailingSpace(trimmed)
+            pendingNotice = nil
             overlay.showMessage(L10n.t(.msgNotPastedAppChanged))
             return false
         }
@@ -364,6 +381,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastText = t
         Paster.paste(t)
         overlay.set(.idle)
+        if let notice = pendingNotice { overlay.showMessage(notice) }
+        pendingNotice = nil
         return true
     }
 
@@ -702,12 +721,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let separator = TerminalSafety.isTerminal(target.bundleID) ? " " : "\n\n"
+        // Hinweis aus dem KI-Schritt hier selbst zeigen, damit „noch gespeichert“ ihn nicht überdeckt.
+        let notice = pendingNotice
+        pendingNotice = nil
         let pasted = deliver(batch.texts.joined(separator: separator), to: target)
         // Nur löschen, wenn wirklich eingefügt wurde. Bei „App gewechselt“ bleiben die Aufnahmen
         // gespeichert (lieber später doppelt als verloren); der Text liegt zusätzlich im Menü.
         if pasted { pending.remove(batch.done) }
         // Rest noch gespeichert: darauf hinweisen (außer „App gewechselt“ steht schon da).
-        if pasted, batch.keptError != nil { overlay.showMessage(L10n.t(.msgSomeStillSaved)) }
+        if pasted, let n = notice {
+            overlay.showMessage(n)
+        } else if pasted, batch.keptError != nil {
+            overlay.showMessage(L10n.t(.msgSomeStillSaved))
+        }
     }
 
     @objc private func deletePending() {

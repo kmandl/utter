@@ -43,7 +43,11 @@ final class Settings {
     }
     var transcriptionModel: String { d.string(forKey: "sttModel") ?? "whisper-large-v3" }
     var cleanupModel: CleanupModel {
-        get { d.string(forKey: "cleanupModel").flatMap { CleanupModel(rawValue: $0) } ?? .quality }
+        get {
+            let raw = d.string(forKey: "cleanupModel")
+            if raw == "llama-3.1-8b-instant" { return .volume }   // alte Einstellung übernehmen
+            return raw.flatMap { CleanupModel(rawValue: $0) } ?? .quality
+        }
         set { d.set(newValue.rawValue, forKey: "cleanupModel") }
     }
 

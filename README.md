@@ -113,10 +113,9 @@ This pulls the latest version and rebuilds. If you changed files in the folder, 
 Utter is free, and so is Groq's free tier. As of December 2026 (limits may change, see [console.groq.com](https://console.groq.com) for your current usage):
 
 - **Speech recognition:** about 2,000 recordings and about 8 hours of audio per day
-- **Text cleanup, "Quality":** about 150 dictations per day, best results
-- **Text cleanup, "Volume":** several times more dictations per day
+- **Text cleanup, prompt and translate:** roughly 200 dictations per day per model (each model has its own daily quota)
 
-Pick the cleanup level under **Clean up text** in the menu bar (Off, Quality, Volume). When the Quality limit is reached, Utter switches to Volume automatically. If that one is used up too, it pastes the raw recognized text instead.
+Pick the cleanup level under **Clean up text** in the menu bar (Off, Quality, Fast). When the Quality quota is used up, Utter switches to Fast automatically. If that one is used up too, it pastes the raw recognized text instead.
 
 ## Privacy
 
