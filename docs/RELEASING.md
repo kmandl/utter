@@ -63,3 +63,4 @@ If the script fails after it bumped the version, run `git checkout Info.plist` b
 - Accessibility and microphone permissions stay granted across updates, because every release is signed with the same Developer ID.
 - `dist/` and `build/` are git-ignored.
 - If notarization fails, show the log: `xcrun notarytool log <submission-id> --keychain-profile utter-notary`.
+- `./build.sh` signs with your Developer ID automatically when it is in the keychain, so local test builds and the released DMG count as the same app for macOS permissions. Force the local certificate with `UTTER_LOCAL_SIGNING=1 ./build.sh`.

@@ -75,7 +75,7 @@ Then tell Claude: **Install Utter** (or in German: **Installier mir Utter**). It
 git clone https://github.com/kmandl/utter.git ~/utter && cd ~/utter && ./build.sh
 ```
 
-The script builds Utter, installs it to `~/Applications/Utter.app` and starts it.
+The script builds Utter, installs it to `~/Applications/Utter.app` (or replaces an existing `/Applications/Utter.app`, so there is only ever one copy) and starts it.
 
 **First build only:** the script creates a code-signing key and certificate called "Utter Local Signing" in your login keychain. It keeps the permissions you grant Utter in place when you rebuild or update later. macOS asks for your Mac login password once to trust the certificate, and may ask "codesign wants to use key": **Always Allow** lets future builds use the key without asking; **Allow** is the stricter choice and asks again on every build. If you don't need to build Utter yourself, prefer the download (Option A), which needs none of this.
 

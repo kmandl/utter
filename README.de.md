@@ -75,7 +75,7 @@ Sag dann zu Claude: **Installier mir Utter** (oder auf Englisch: **Install Utter
 git clone https://github.com/kmandl/utter.git ~/utter && cd ~/utter && ./build.sh
 ```
 
-Das Skript baut Utter, installiert es nach `~/Applications/Utter.app` und startet es.
+Das Skript baut Utter, installiert es nach `~/Applications/Utter.app` (oder ersetzt ein vorhandenes `/Applications/Utter.app`, damit es immer nur eine Kopie gibt) und startet es.
 
 **Nur beim ersten Bauen:** Das Skript legt in deinem Anmelde-Schlüsselbund einen Signaturschlüssel samt Zertifikat namens „Utter Local Signing“ an. Damit bleiben die Berechtigungen, die du Utter gibst, bei späteren Neubauten und Updates erhalten. macOS fragt einmal nach deinem Mac-Anmeldepasswort, um dem Zertifikat zu vertrauen, und fragt eventuell „codesign möchte den Schlüssel verwenden“: Mit **Immer erlauben** nutzen spätere Builds den Schlüssel ohne Nachfrage; **Erlauben** ist die strengere Wahl und fragt bei jedem Build erneut. Wenn du Utter nicht selbst bauen musst, nimm lieber den Download (Variante A), der all das nicht braucht.
 

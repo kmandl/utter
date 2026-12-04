@@ -128,8 +128,20 @@ xcrun swiftc -O -swift-version 5 \
 
 cp Info.plist "$BUNDLE/Contents/Info.plist"
 
-echo "▶ Signing / Signiere (lokal) …"
-if ensure_signing_identity; then
+echo "▶ Signing / Signiere …"
+# Ist eine „Developer ID Application“ im Schlüsselbund (z. B. beim Maintainer), damit signieren:
+# Dann sieht macOS Selbstbau und offizielle DMG als dieselbe App, Berechtigungen bleiben erhalten.
+# Abschalten mit:  UTTER_LOCAL_SIGNING=1 ./build.sh
+DEVID=""
+if [ -z "${UTTER_LOCAL_SIGNING:-}" ]; then
+  DEVID="$(security find-identity -v -p codesigning 2>/dev/null \
+    | awk -F'"' '/Developer ID Application/ && !f { print $2; f = 1 }')"
+fi
+if [ -n "$DEVID" ]; then
+  echo "   Developer ID: $DEVID"
+  SIGN_ID="$DEVID"
+  IDENTITY="$DEVID"
+elif ensure_signing_identity; then
   SIGN_ID="$IDENTITY"
 else
   echo "⚠️  Could not set up the local signing certificate; using an ad-hoc signature."
@@ -148,7 +160,21 @@ if ! codesign --force --options runtime --entitlements Utter.entitlements --sign
   fi
 fi
 
-DEST="$HOME/Applications"
+# Gibt es schon eine Utter-Installation in /Programme (z. B. aus der DMG), diese ersetzen –
+# zwei Kopien derselben App verwirren die macOS-Berechtigungen.
+if [ -d "/Applications/$APP.app" ] && [ -w "/Applications" ]; then
+  DEST="/Applications"
+  if [ -d "$HOME/Applications/$APP.app" ]; then
+    echo "   Removing the second copy in ~/Applications / Entferne zweite Kopie in ~/Applications"
+    rm -rf "$HOME/Applications/$APP.app"
+  fi
+else
+  DEST="$HOME/Applications"
+  if [ -d "/Applications/$APP.app" ]; then
+    echo "⚠️  Another Utter is installed in /Applications. Delete one copy so macOS permissions don't get mixed up."
+    echo "⚠️  In /Programme liegt ein weiteres Utter. Lösche eine der Kopien, sonst vermischt macOS die Berechtigungen."
+  fi
+fi
 mkdir -p "$DEST"
 pkill -x "$APP" 2>/dev/null || true
 sleep 0.5
