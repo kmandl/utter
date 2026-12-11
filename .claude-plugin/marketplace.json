@@ -1,0 +1,16 @@
+{
+  "name": "utter",
+  "owner": {
+    "name": "kmandl"
+  },
+  "plugins": [
+    {
+      "name": "utter",
+      "source": "./plugins/utter",
+      "description": "Install and set up Utter, a free push-to-talk dictation app for macOS"
+    }
+  ],
+  "metadata": {
+    "description": "Install and set up Utter, a free push-to-talk dictation app for macOS"
+  }
+}

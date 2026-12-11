@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Utter app icon: three sound arcs that together form a "U". macOS grid: 824 px tile, 100 px margin. -->
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12" result="blur"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#ffffff" filter="url(#shadow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184" fill="none" stroke="#d9d9d9" stroke-width="3"/>
+  <g fill="none" stroke="#0a0a0a" stroke-width="60" stroke-linecap="butt">
+    <path d="M 420 352 A 92 92 0 0 0 604 352"/>
+    <path d="M 320 352 A 192 192 0 0 0 704 352"/>
+    <path d="M 220 352 A 292 292 0 0 0 804 352"/>
+  </g></svg>
