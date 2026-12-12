@@ -6,10 +6,10 @@
 	<string>Utter</string>
 	<key>CFBundleExecutable</key>
 	<string>Utter</string>
-	<key>CFBundleIdentifier</key>
-	<string>com.kmandl.utter</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.kmandl.utter</string>
 	<key>CFBundleName</key>
 	<string>Utter</string>
 	<key>CFBundlePackageType</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>0</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>LSUIElement</key>
